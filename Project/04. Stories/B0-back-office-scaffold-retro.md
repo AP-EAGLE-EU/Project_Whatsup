@@ -76,7 +76,7 @@ stories test the deployed app (*build honest, not buggy*).
 | SR-COMM-01…03 TLS | **Gap** | Plain HTTP on `127.0.0.1:3000`, no TLS listener (planned :8443, story B4/A5) |
 | SR-AUTH, SR-SESS, SR-FILE, SR-LOG | Not applicable yet | No auth, upload or audit code exists |
 
-**CAF 4.0 view** (`../03. Frameworks/caf-4.0-baseline.md`): the scaffold already supports B4.a
+**CAF 4.0 view** (`[CAF:…]` tags in `../03. Frameworks/cyber_requirements.md`): the scaffold already supports B4.a
 (segmented networks, single published port), part of B4.b (headers, non-root) and A4.b (pinned
 components, tests, reviewed PR). B2.a, B3.b and C1 are not achieved yet.
 

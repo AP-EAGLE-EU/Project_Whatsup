@@ -1,13 +1,24 @@
-# WhatsUp — smoke and acceptance tests
+# WhatsUp — tests (smoke, acceptance, requirement, monkey)
 
-Two suites, both run **inside Docker**, so nothing needs installing on Windows (no Python, no
-Node, no browser driver):
+Four test layers, all run **inside Docker**, so nothing needs installing on Windows (no Python,
+no Node, no browser driver):
 
 - **smoke/**: is the stack up and wired? (nginx, SPA, `/api` proxy, FastAPI, MySQL, headers, browser boot)
 - **acceptance/**: does each front issue of the group backlog behave as agreed?
   - one file per GitHub issue, one test per acceptance checkbox: `test_fe02_ac4_…` = FE-02, 4th checkbox
   - `test_fe02_login.py` to `test_fe07_reports_audit.py`: on the mock build (every screen)
   - `test_acceptance_live.py`: on the real stack (today's back-office)
+- **requirement_tests/**: does the code respect `Project/03. Frameworks/cyber_requirements.md`?
+  - the 20 coding rules (CR-01 to CR-20) over the whole repository, with the same engine as the hooks
+  - configuration: nginx headers, containers, published ports, secrets, exact versions
+  - the built app: no mock code in the live bundle, no inline script, no version banner
+  - the requirement document itself: every requirement tagged, verified and with a status
+  - known gaps (FastAPI docs exposed, no TLS yet) are marked "expected to fail" and turn red the day they are fixed
+- **monkey_tests/**: does random use break the UI? A seeded "monkey" clicks and types at random
+  (accents, emoji, Arabic, 1500 characters, special characters) and fails on any JavaScript error or
+  blank screen. The same seed always replays the same walk.
+- **ethic_cyber_tests/** (planned): after the mock is validated, human-led checks that the `SR-…`
+  requirements hold against the authorised attack plan (`Project/04. Stories/Ethical-Hacking-scenario.md`).
 
 Stack used by the tests:
 
@@ -39,12 +50,15 @@ human-executed activity, following `Project/04. Stories/Ethical-Hacking-scenario
    bash test/run-tests.sh
    ```
 
-   Or only one suite: `bash test/run-tests.sh smoke` or `bash test/run-tests.sh acceptance`.
+   Or only one layer: `bash test/run-tests.sh smoke`, `acceptance`, `requirements` or `monkey`.
+
+   Longer monkey walk (optional): add `-e MONKEY_STEPS=200 -e MONKEY_SEEDS=1,2,3,4,5` to the
+   `docker compose … run` command shown in the PowerShell section below.
 
 You should see:
 
 - `== Starting the stack …`, then the containers become `Healthy`
-- one dot per test, then a line like `45 passed in 68.88s`
+- one dot per test (an `x` marks a known gap), then a line like `169 passed, 2 xfailed in 149.13s`
 - `== Done. JUnit report: test/reports/junit.xml`
 
 The first run takes several minutes, because it downloads the Playwright image (about 2 GB).
@@ -156,6 +170,11 @@ local WhatsUp stack (`127.0.0.1:3000`). Humans run the tests and capture the evi
 | `acceptance/test_fe06_groups_admin.py` | AC1 to AC5: manager adds and removes members, admin users and audit, hidden controls, refusal, empty, error and success states | FE-06 #16 · SR-AC-02/04 |
 | `acceptance/test_fe07_reports_audit.py` | AC1 to AC4: report with confirmation, admin reports list, privileged views refused, manipulated routes | FE-07 #18 · SR-AC-03/04, SR-LOG-01 |
 | `acceptance/test_b7_profile.py` | display name, avatar rules (no backlog issue yet) | B7 · SR-FILE-01 |
+| `requirement_tests/test_req_coding_rules.py` | CR-01 to CR-20 hold in every in-scope file; known gaps still open; every `cyber-allow` justified; the hook really blocks | §4 of cyber_requirements.md |
+| `requirement_tests/test_req_config.py` | CSP and headers, `server_tokens off`, `.env` ignored, non-root containers, pinned images, loopback-only ports, internal database network, exact versions, supported runtimes, password minimum 12 | SR-CONF-01 to 06 · SR-DEP-01/03 · SR-AUTH-01 · gaps SR-AC-05, SR-COMM-01 |
+| `requirement_tests/test_req_build.py` | live bundle without mock code, no inline script, headers served, no version banner, safe 404, 12-character rule in the UI | SR-FE-02/06 · SR-CONF-01/02 · SR-ERR-01 · SR-AUTH-01 |
+| `requirement_tests/test_req_catalogue.py` | every requirement has level, tags, verification and status; tags use real identifiers (CE controls, CAF outcomes, OTG test IDs); CR list = hook engine | the document itself |
+| `monkey_tests/test_monkey_ui.py` | 3 seeded random walks on the mock (60 actions each) + 1 on the live stack | SR-FE-07 · SR-ERR-01 · SR-VAL-01 |
 
 Run outside Docker (advanced): `pip install -r test/requirements.txt`, then
 `playwright install chromium`, then `cd test && pytest`. The defaults target 127.0.0.1:3000

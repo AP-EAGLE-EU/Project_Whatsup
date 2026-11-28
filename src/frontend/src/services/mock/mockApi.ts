@@ -259,8 +259,8 @@ function validateRegistration(input: RegisterInput): void {
   if (displayName.length === 0 || displayName.length > MAX_DISPLAY_NAME_LENGTH) {
     throw new ApiError('validation', 'Display name: 1–64 characters.');
   }
-  if (input.password.length < 8 || input.password.length > 128) {
-    throw new ApiError('validation', 'Password: 8–128 characters.');
+  if (input.password.length < 12 || input.password.length > 128) {
+    throw new ApiError('validation', 'Password: 12–128 characters.'); // SR-AUTH-01
   }
 }
 

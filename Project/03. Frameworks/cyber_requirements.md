@@ -1,0 +1,234 @@
+# WhatsUp — Cyber Requirements (single source for coding and testing)
+
+- **Version:** 1.0 · **Date:** 2026-11-22 · **Owner:** Ambroise (cyber referent) · Drafted with Claude Code (see root `AI_USE.md`)
+- **Status:** Proposal for the group — **mandatory for every agent and developer working in this repository** (enforced by the hooks in `.claude/hooks/`)
+- **Replaces:** `../04. Stories/security-requirements.md` (now a pointer to this file), `archive/owasp-security-baseline.md`, `archive/caf-4.0-baseline.md`. Requirement IDs (`SR-…`) are **unchanged**, so tests, stories and the ethical-hacking plan keep working.
+- **Applies to:** the whole WhatsUp stack — React front (`src/frontend`), FastAPI back (`src/backend`), MySQL (`infrastructure/`), Docker Compose, nginx edge.
+
+## 1. How to read this document
+
+Every requirement carries **framework tags**, so you always know which framework asks for it:
+
+| Tag | Framework (source document) | What the tag value means |
+|---|---|---|
+| `[CE:…]` | NCSC **Cyber Essentials** — *Requirements for IT Infrastructure v3.3*, April 2026 (`cyber-essentials-requirements-for-it-infrastructure-v3-3.pdf`) | Technical control: `FW` Firewalls · `SC` Secure Configuration · `SUM` Security Update Management · `UAC` User Access Control · `MP` Malware Protection |
+| `[CAF:…]` | NCSC **Cyber Assessment Framework 4.0**, 2025 (`NCSC-Cyber-Assessment-Framework-4.0.pdf`) | Contributing outcome, e.g. `B2.a` Identity verification, authentication and authorisation |
+| `[WSTG:…]` | **OWASP Testing Guide v4** (`OWASP_Testing_Guide_v4.pdf`) | The test that verifies the requirement, e.g. `OTG-AUTHN-003` *Testing for weak lock out mechanism* |
+| `[ASVS:…]` | OWASP **Application Security Verification Standard 4.0.3** | Chapter / section, e.g. `V2.1` Password security |
+| `[T10:…]` | OWASP **Top 10:2021** | Risk category, e.g. `A01` Broken Access Control |
+| `[STRIDE:…]` | Microsoft STRIDE (tutor's method, threat model A1) | `S` Spoofing · `T` Tampering · `R` Repudiation · `I` Information disclosure · `D` Denial of service · `E` Elevation of privilege |
+
+**Level:** `MUST` (blocking) or `SHOULD` (expected; a deviation is written down with its reason).
+
+**Verified by** — where the requirement is enforced or checked:
+
+| Code | Meaning | Where |
+|---|---|---|
+| `HOOK` | Blocked at the moment an agent writes the code | `.claude/hooks/cyber_guard.py` (rules `CR-…`, §4) |
+| `REQ` | Checked by the **requirement tests** (code, configuration, build) | `test/requirement_tests/` |
+| `ACC` | Checked by an **acceptance test** of a backlog issue | `test/acceptance/` |
+| `MNK` | Robustness checked by the **monkey tests** (random use) | `test/monkey_tests/` |
+| `ETH` | To verify with the **ethic_cyber_tests**, after the mock is validated (human-executed, rules of engagement in `../04. Stories/Ethical-Hacking-scenario.md`) | `test/ethic_cyber_tests/` (planned) |
+| `MAN` | Manual review (code review, GATE 2) | pull request |
+
+**Status** (2026-11-22): `Met` = true in today's code · `Mock` = specified, implemented and tested in the front's mock build, back-end pending (BE issues) · `Gap` = known gap, tracked as a future finding · `Planned` = not built yet.
+
+### Scope note — Cyber Essentials and a web application
+
+Cyber Essentials v3.3 certifies an organisation's **IT infrastructure** (devices, servers, cloud
+services). It states that *"bespoke and custom components of web applications are out of scope"*
+and points to the Software Security Code of Practice for them (§D vii). We use CE in two ways:
+
+1. **Our own deployment** (containers, ports, updates, admin accounts) applies the five CE controls.
+2. **Product requirements**: WhatsUp is a cloud service for its customers, and CE v3.3 says that
+   *"authentication to cloud services must always use MFA"* (§E4). A customer can only stay CE
+   certified if WhatsUp offers MFA, account approval/removal, brute-force protection and the CE
+   password rules. Those become requirements here (`SR-AUTH-01/04/06`, `SR-AC-06`).
+
+## 2. Requirements
+
+### SR-AUTH — Authentication
+
+| ID | Level | Requirement | Framework tags | Verified by | Status |
+|---|---|---|---|---|---|
+| SR-AUTH-01 | MUST | Password policy: **minimum 12 characters**; at least 64 accepted and up to 128 (longer → refused, to bound hashing cost — accepted deviation from CE's "no maximum"); paste allowed; **no** composition rules; **no** forced expiry | [CE:UAC] [ASVS:V2.1] [WSTG:OTG-AUTHN-007] [T10:A07] [STRIDE:S] | REQ · ACC · ETH | Mock (front + mock enforce 12–128) |
+| SR-AUTH-02 | MUST | Passwords stored only as salted adaptive hashes (Argon2id, scrypt or bcrypt); never plaintext, reversible or fast hashes (MD5/SHA-1/SHA-256) | [ASVS:V2.4] [CAF:B3.c] [T10:A02] [STRIDE:I] | HOOK (CR-12) · REQ · MAN | Planned (BE-03) |
+| SR-AUTH-03 | MUST | One generic message for wrong user **and** wrong password; no enumeration by message, status code or timing | [ASVS:V2.2] [WSTG:OTG-IDENT-004] [T10:A07] [STRIDE:I] | ACC (`test_fe02_ac1`) · ETH | Mock |
+| SR-AUTH-04 | MUST | Brute-force protection: **at most 10 attempts in 5 minutes** per account (CE), then throttling or temporary lock; WhatsUp: 5 failures → 30 s lock | [CE:UAC] [CE:SC] [ASVS:V2.2] [WSTG:OTG-AUTHN-003] [T10:A07] [STRIDE:S] | ETH | Mock |
+| SR-AUTH-05 | MUST | Logout invalidates the session **server-side**, not only the cookie | [ASVS:V3.3] [WSTG:OTG-SESS-006] [T10:A07] [STRIDE:S] | ACC (`test_fe02_ac3`) · ETH | Mock |
+| SR-AUTH-06 | MUST | **MFA** (TOTP or passkey/FIDO2) available to every user and **mandatory for `org_admin`** accounts | [CE:UAC] [CAF:B2.a] [CAF:B2.c] [ASVS:V2.8] [T10:A07] [STRIDE:S] | ETH | **Gap** — no backlog issue yet (proposal for the group) |
+| SR-AUTH-07 | MUST | No default or guessable credentials outside local development: `.env.example` values are for local use only; demo accounts exist only in the mock build | [CE:SC] [CE:FW] [WSTG:OTG-AUTHN-002] [T10:A07] | HOOK (CR-07) · REQ | Met |
+
+### SR-SESS — Session management
+
+| ID | Level | Requirement | Framework tags | Verified by | Status |
+|---|---|---|---|---|---|
+| SR-SESS-01 | MUST | Session token: ≥128 bits from a CSPRNG, server-generated, never in a URL | [ASVS:V3.2] [WSTG:OTG-SESS-001] [T10:A07] [STRIDE:S] | ETH | Planned (BE-03) |
+| SR-SESS-02 | MUST | Cookie flags: `HttpOnly`, `Secure` (on TLS), `SameSite=Strict`, `Path=/` | [ASVS:V3.4] [WSTG:OTG-SESS-002] [T10:A07] [STRIDE:S] | ETH | Planned (BE-03) |
+| SR-SESS-03 | MUST | New token at login (no fixation); destroyed at logout; registration never signs in by itself | [ASVS:V3.2] [WSTG:OTG-SESS-003] [T10:A07] [STRIDE:S] | ACC (`test_fe03_ac4`) · ETH | Mock |
+| SR-SESS-04 | MUST | Expiry: idle ≤ 1 h, absolute ≤ 24 h; expired session handled without broken screens | [ASVS:V3.3] [WSTG:OTG-SESS-007] [CAF:B2.a] [T10:A07] | ACC (`test_fe02_ac4`) · ETH | Mock (front) / Planned (BE-03) |
+| SR-SESS-05 | MUST | State-changing requests carry the CSRF token (`X-CSRF-Token` double submit) **and** the cookie is `SameSite=Strict` | [ASVS:V4.2] [WSTG:OTG-SESS-005] [T10:A01] [STRIDE:T] | HOOK (CR-19) · ETH | Met (front) / Planned (BE-03) |
+
+### SR-AC — Access control and accounts
+
+| ID | Level | Requirement | Framework tags | Verified by | Status |
+|---|---|---|---|---|---|
+| SR-AC-01 | MUST | `/api/*` deny-by-default: only `/api/health`, `/api/auth/login`, `/api/auth/register` are public | [ASVS:V4.1] [CE:SC] [WSTG:OTG-AUTHZ-002] [T10:A01] [STRIDE:E] | ETH | **Gap** (`/api/greetings/hello` public — B0) |
+| SR-AC-02 | MUST | Object checks: messages only for **participants**; members changed only by a **manager of that group**; profiles expose public fields only | [ASVS:V4.2] [CAF:B2.a] [WSTG:OTG-AUTHZ-002] [T10:A01] [STRIDE:E/I] | ACC (`test_fe03_ac4`, `test_fe06_ac3`) · ETH | Mock |
+| SR-AC-03 | MUST | No IDOR: guessing an ID grants nothing; another organisation's objects answer exactly like missing ones (404) | [ASVS:V4.2] [WSTG:OTG-AUTHZ-004] [T10:A01] [STRIDE:I] | ACC (`test_fe07_ac4`) · ETH | Mock |
+| SR-AC-04 | MUST | Every authorisation decision is server-side; hidden buttons and route guards are UX only | [ASVS:V4.1] [CAF:B2.c] [WSTG:OTG-AUTHZ-003] [T10:A01] [STRIDE:E] | ACC (`test_fe06_ac4`) · ETH · MAN | Mock |
+| SR-AC-05 | MUST | No admin, debug or documentation interface reachable in the deployment under test (FastAPI `/api/docs`, `/api/openapi.json` off in `runtime`) | [CE:FW] [CE:SC] [ASVS:V14.3] [WSTG:OTG-CONFIG-005] [T10:A05] [STRIDE:I] | REQ (xfail until fixed) · ETH | **Gap** (B0) |
+| SR-AC-06 | MUST | Account lifecycle: new accounts need **approval** (org admin or invitation); admins can **disable** an account, which revokes its sessions; privileges removed when no longer needed | [CE:UAC] [CAF:B2.a] [CAF:B2.c] [ASVS:V4.1] [WSTG:OTG-IDENT-003] [T10:A01] | ETH | **Gap** — self-registration is open in contract v0.2 (proposal for SH-01) |
+| SR-AC-07 | SHOULD | Administration done with a dedicated `org_admin` account, not a daily chat account | [CE:UAC] [CAF:B2.c] [WSTG:OTG-IDENT-001] | MAN | Mock (demo `itadmin`) |
+
+### SR-VAL — Input validation and output encoding
+
+| ID | Level | Requirement | Framework tags | Verified by | Status |
+|---|---|---|---|---|---|
+| SR-VAL-01 | MUST | Server-side validation of every input (type, length, format): body 1–1000, group name `^[a-z0-9-]{2,32}$`, username `^[a-z0-9_.-]{3,32}$`, display name 1–64, reason 1–500 | [ASVS:V5.1] [WSTG:OTG-INPVAL-001] [WSTG:OTG-BUSLOGIC-001] [T10:A03] [STRIDE:T] | ACC · MNK · ETH | Mock |
+| SR-VAL-02 | MUST | Output contextually encoded: user content rendered as text only, never as HTML | [ASVS:V5.3] [WSTG:OTG-INPVAL-002] [WSTG:OTG-CLIENT-003] [T10:A03] [STRIDE:T] | HOOK (CR-01) · REQ · ACC (`test_fe03_ac3_markup…`) · ETH | Met (front) |
+| SR-VAL-03 | MUST | Database access only through the ORM / bound parameters; never string-built SQL | [ASVS:V5.3] [WSTG:OTG-INPVAL-005] [T10:A03] [STRIDE:T] | HOOK (CR-06) · REQ · ETH | Met (B0) |
+| SR-VAL-04 | MUST | Payloads bound to allowlisted fields (no mass assignment of `role`, `organisation_id`, `is_manager`) | [ASVS:V5.1] [WSTG:OTG-BUSLOGIC-002] [T10:A04] [STRIDE:E] | ETH · MAN | Planned (BE) |
+| SR-VAL-05 | MUST | No dynamic code or command execution from data: no `eval`, `exec`, `pickle`, unsafe YAML, `shell=True` | [ASVS:V5.2] [WSTG:OTG-INPVAL-012] [WSTG:OTG-INPVAL-013] [T10:A03] [T10:A08] [STRIDE:E] | HOOK (CR-02, CR-13, CR-14) · REQ | Met |
+
+### SR-FILE — Attachments and avatars
+
+| ID | Level | Requirement | Framework tags | Verified by | Status |
+|---|---|---|---|---|---|
+| SR-FILE-01 | MUST | Allowlist by extension **and** sniffed content: attachments PDF/PNG/JPEG/text ≤ 5 MB; avatars PNG/JPEG ≤ 1 MB | [ASVS:V12.1] [WSTG:OTG-BUSLOGIC-008] [T10:A04] [STRIDE:T] | ACC (`test_fe05_ac1`, `test_b7_profile`) · ETH | Mock |
+| SR-FILE-02 | MUST | Stored under a server-generated name outside the web root; served only through an authorised route with `Content-Disposition: attachment` | [ASVS:V12.4] [ASVS:V12.5] [WSTG:OTG-AUTHZ-001] [T10:A01] [STRIDE:I] | ETH | Planned (BE-07) |
+| SR-FILE-03 | MUST | Active content (HTML, SVG, scripts) refused | [ASVS:V12.1] [WSTG:OTG-BUSLOGIC-009] [T10:A03] [STRIDE:T] | ACC (`test_fe05_ac1`) · ETH | Mock |
+| SR-FILE-04 | MUST | The user's file name never builds a filesystem path (no `../`) | [ASVS:V12.3] [WSTG:OTG-AUTHZ-001] [T10:A01] [STRIDE:T] | ETH · MAN | Planned (BE-07) |
+| SR-FILE-05 | SHOULD | Uploaded files scanned for malware (e.g. ClamAV) before being offered for download; at minimum, quarantined until type checks pass | [CE:MP] [CAF:B4.a] [WSTG:OTG-BUSLOGIC-009] [T10:A08] | ETH · MAN | Planned |
+
+### SR-COMM — Communications
+
+| ID | Level | Requirement | Framework tags | Verified by | Status |
+|---|---|---|---|---|---|
+| SR-COMM-01 | MUST | All client traffic over TLS at nginx (self-signed accepted for the coursework, fingerprint documented) | [CAF:B3.b] [ASVS:V9.1] [WSTG:OTG-CRYPST-003] [WSTG:OTG-AUTHN-001] [T10:A02] [STRIDE:I] | REQ (xfail until fixed) · ETH | **Gap** (plain HTTP :3000) |
+| SR-COMM-02 | MUST | TLS ≥ 1.2, intermediate cipher profile, weak protocols off | [CAF:B3.b] [ASVS:V9.1] [WSTG:OTG-CRYPST-001] [T10:A02] | ETH | Gap |
+| SR-COMM-03 | MUST | HTTP → HTTPS redirect, HSTS, no mixed content; never disable certificate checks in code | [CAF:B3.b] [ASVS:V9.1] [WSTG:OTG-CONFIG-007] [T10:A02] | HOOK (CR-10) · ETH | Gap (TLS) / Met (code) |
+
+### SR-ERR — Errors
+
+| ID | Level | Requirement | Framework tags | Verified by | Status |
+|---|---|---|---|---|---|
+| SR-ERR-01 | MUST | Users see generic, safe messages; no stack trace, SQL error or path in responses or screens | [ASVS:V7.4] [WSTG:OTG-ERR-001] [WSTG:OTG-ERR-002] [T10:A05] [STRIDE:I] | REQ · MNK · ETH | Met (B0 handler + front) |
+| SR-ERR-02 | MUST | Debug off in the `runtime` target; no `--reload`, no debug flags | [CE:SC] [ASVS:V14.3] [WSTG:OTG-CONFIG-002] [T10:A05] | HOOK (CR-08) · REQ | Met |
+
+### SR-LOG — Logging and audit
+
+| ID | Level | Requirement | Framework tags | Verified by | Status |
+|---|---|---|---|---|---|
+| SR-LOG-01 | MUST | Security events logged with time, actor, source IP, action and organisation: register, login success/failure/lock, logout, role change, member add/remove, upload, report | [CAF:C1.a] [ASVS:V7.1] [T10:A09] [STRIDE:R] | ACC (`test_fe06_ac2`, `test_fe07_ac2`) · ETH | Mock |
+| SR-LOG-02 | MUST | Logs never contain passwords, tokens, cookies or message bodies | [CAF:C1.b] [ASVS:V7.1] [T10:A09] [STRIDE:I] | HOOK (CR-11) · REQ · ETH | Met (front) |
+| SR-LOG-03 | MUST | Logs retrievable for the assessment window (`docker compose logs`, audit table) | [CAF:C1.a] [ASVS:V7.2] [T10:A09] | ETH | Planned (BE-09) |
+| SR-LOG-04 | MUST | Audit view restricted to `org_admin` of the same organisation; audit records append-only | [CAF:C1.b] [ASVS:V7.3] [T10:A09] [STRIDE:R/T] | ACC (`test_fe07_ac3`) · ETH | Mock (view) / Planned (storage) |
+
+### SR-CONF — Configuration, edge and containers
+
+| ID | Level | Requirement | Framework tags | Verified by | Status |
+|---|---|---|---|---|---|
+| SR-CONF-01 | MUST | Security headers on every response: CSP `default-src 'self'` without `unsafe-inline`/`unsafe-eval`, `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy` | [CE:SC] [CAF:B4.b] [ASVS:V14.4] [WSTG:OTG-CLIENT-009] [T10:A05] | HOOK (CR-18) · REQ · ETH | Met |
+| SR-CONF-02 | MUST | No version banners (`server_tokens off`, no framework version headers) | [CE:SC] [ASVS:V14.3] [WSTG:OTG-INFO-002] [WSTG:OTG-INFO-008] [T10:A05] | HOOK (CR-18) · REQ | Met |
+| SR-CONF-03 | MUST | No secret in the repository: `.env` ignored, credentials only through environment, compose refuses to start without them | [CE:SC] [CAF:B4.b] [ASVS:V14.1] [WSTG:OTG-CONFIG-004] [T10:A05] | HOOK (CR-07) · REQ | Met |
+| SR-CONF-04 | MUST | Containers run as non-root; base images pinned by version tag (never `latest`); no `privileged`, no host network | [CE:SC] [CAF:B4.b] [ASVS:V14.1] [T10:A05] | HOOK (CR-16) · REQ | Met (digest pinning: SHOULD, not done) |
+| SR-CONF-05 | MUST | Only the nginx edge is published, and only on `127.0.0.1`; database on an `internal` network; nothing listens that is not needed | [CE:FW] [CAF:B4.a] [ASVS:V14.1] [WSTG:OTG-CONFIG-001] [T10:A05] [STRIDE:I] | HOOK (CR-16) · REQ | Met |
+| SR-CONF-06 | MUST | No unnecessary software or services in runtime images (no dev server, no test tools, no shell scripts that are not used) | [CE:SC] [CAF:B4.b] [WSTG:OTG-CONFIG-002] | REQ · MAN | Met |
+
+### SR-DEP — Dependencies and updates
+
+| ID | Level | Requirement | Framework tags | Verified by | Status |
+|---|---|---|---|---|---|
+| SR-DEP-01 | MUST | Dependencies pinned to exact versions (`==`, no `^`/`~`/`*`); lock files committed; a new dependency needs a written reason | [CE:SUM] [CAF:A4.a] [ASVS:V14.2] [T10:A06] [T10:A08] | HOOK (CR-20) · REQ | Met |
+| SR-DEP-02 | MUST | Vulnerability scan (`npm audit`, `pip-audit`) run and kept as evidence | [CE:SUM] [CAF:B4.d] [ASVS:V14.2] [T10:A06] | ETH (EH-15) | Planned |
+| SR-DEP-03 | MUST | Fixes for vulnerabilities with CVSS v3 ≥ 7 (or rated critical/high) applied **within 14 days** of release; only supported, non-EOL runtimes (Python 3.13, Node 22 LTS, MySQL 8.4 LTS, nginx stable) | [CE:SUM] [CAF:B4.d] [CAF:A4.b] [T10:A06] | REQ (runtime list) · MAN | Met (versions) / Planned (process) |
+
+### SR-FE — Front-end
+
+| ID | Level | Requirement | Framework tags | Verified by | Status |
+|---|---|---|---|---|---|
+| SR-FE-01 | MUST | No token or credential in web storage or JavaScript-readable cookies (only the CSRF token cookie) | [ASVS:V3.5] [WSTG:OTG-CLIENT-012] [T10:A07] [STRIDE:I] | HOOK (CR-03) · REQ | Met |
+| SR-FE-02 | MUST | Runs under the strict CSP: no inline script/style, no `eval`, no third-party script or CDN | [ASVS:V14.4] [WSTG:OTG-CLIENT-002] [CAF:B4.a] [T10:A05] | HOOK (CR-02, CR-04, CR-05) · REQ | Met |
+| SR-FE-03 | MUST | User content as text only; links and images from the API kept only if same-origin relative paths | [ASVS:V5.3] [WSTG:OTG-CLIENT-001] [WSTG:OTG-CLIENT-004] [T10:A03] | HOOK (CR-01) · REQ · ACC | Met |
+| SR-FE-04 | MUST | Client checks (guards, hidden links, upload pre-checks) are usability only and documented as such | [ASVS:V4.1] [WSTG:OTG-AUTHZ-002] [T10:A01] | ACC (`test_fe06_ac4`) · MAN | Met |
+| SR-FE-05 | MUST | Same-origin requests only, CSRF header on state changes, timeouts, safe error messages | [ASVS:V13.1] [WSTG:OTG-SESS-005] [WSTG:OTG-CLIENT-007] [T10:A01] | HOOK (CR-19) · REQ | Met |
+| SR-FE-06 | MUST | The mock build (fictional demo accounts) is never the system under test; a live bundle contains no mock code | [CE:SC] [CAF:A4.b] [T10:A05] | REQ | Met |
+| SR-FE-07 | MUST | The UI survives random use: no uncaught error, no blank screen, whatever the input | [ASVS:V7.4] [WSTG:OTG-ERR-001] [CAF:A4.b] | MNK | Met |
+
+### SR-WS — WebSockets
+
+| ID | Level | Requirement | Framework tags | Verified by | Status |
+|---|---|---|---|---|---|
+| SR-WS-01 | MUST | Handshake requires a valid session cookie; otherwise close 4401 | [ASVS:V3.5] [WSTG:OTG-CLIENT-010] [T10:A07] [STRIDE:S] | ETH (EH-17) | Mock (front) / Planned (BE-06) |
+| SR-WS-02 | MUST | Handshake checks `Origin` against the app's own origin (no cross-site WebSocket hijacking) | [ASVS:V13.1] [WSTG:OTG-CLIENT-010] [T10:A01] [STRIDE:S] | ETH (EH-17) | Planned (BE-06) |
+| SR-WS-03 | MUST | Events only to participants, re-checked at send time; frames parsed like API responses | [ASVS:V4.2] [WSTG:OTG-CLIENT-010] [T10:A01] [STRIDE:I] | ACC (`test_fe04_*`) · ETH | Mock |
+| SR-WS-04 | MUST | Expiry/logout closes the socket; live messages follow REST validation | [ASVS:V3.3] [WSTG:OTG-SESS-007] [T10:A07] | ETH | Mock (front) / Planned (BE-06) |
+
+## 3. Organisational outcomes (CAF 4.0 and Cyber Essentials, beyond the code)
+
+| ID | Level | Outcome for the team | Framework tags | Evidence | Status |
+|---|---|---|---|---|---|
+| ORG-01 | MUST | Threat understanding: five scenarios → STRIDE threat model → risk register | [CAF:A2.b] [STRIDE] | Artefact 2 (story A1) | Planned |
+| ORG-02 | MUST | Secure development lifecycle: story pipeline with two gates, threat modelling, reviewed PRs, automated tests (smoke, acceptance, requirement, monkey), AI use declared | [CAF:A4.b] [CE:SUM] | Way of Working, `test/`, `AI_USE.md` | Met |
+| ORG-03 | MUST | Asset list kept current (containers, data entities, data flows) | [CAF:A3.a] | Blueprint §4 | Met |
+| ORG-04 | SHOULD | Backups of the MySQL volume (not a CE requirement, "highly recommended") | [CE] §C · [CAF:B5.c] | — | Gap (accepted for the coursework) |
+| ORG-05 | MUST | Findings handled: scored (CVSS 3.1), remediated, retested; nothing disclosed publicly before the assessment ends (brief) | [CAF:D2.a] [CE:SUM] | Ethical-Hacking-scenario §5 | Planned |
+
+## 4. Coding rules (enforced by the hooks)
+
+These are the concrete do-nots for anyone writing code here. The `PreToolUse` hook
+(`.claude/hooks/cyber_guard.py`) **blocks** an agent's write when the new code breaks one of
+them, and the `requirement` tests scan the whole repository for the same rules (one rule set:
+`.claude/hooks/cyber_rules.py`). Rule IDs below **must match** that file (checked by a test).
+
+Scope: `src/`, `infrastructure/`, `scripts/`, `compose*.yaml`, `test/compose.test.yaml`,
+Dockerfiles, `nginx.conf`, `package.json`, `requirements*.txt`. Not scanned: `test/` Python
+code, documentation, `.claude/`. The mock (`src/frontend/src/services/mock/`) may use web
+storage and the fictional demo password (rules CR-03 and CR-07 only).
+
+| Rule | Do not | Why (requirement) | Framework tags |
+|---|---|---|---|
+| CR-01 | Write HTML from data: `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write` | SR-VAL-02, SR-FE-03 | [ASVS:V5.3] [WSTG:OTG-CLIENT-001] [T10:A03] |
+| CR-02 | Execute strings as code: `eval(`, `new Function(`, `setTimeout("…")` (JS); `eval(`/`exec(` (Python) | SR-FE-02, SR-VAL-05 | [ASVS:V5.2] [WSTG:OTG-CLIENT-002] [T10:A03] |
+| CR-03 | Use `localStorage`, `sessionStorage` or `indexedDB` in the live front (tokens never in web storage) | SR-FE-01 | [WSTG:OTG-CLIENT-012] [T10:A07] |
+| CR-04 | Inline styles or scripts: `style={…}` in TSX, `style="…"`, `<style>` or `<script>` without `src` in HTML | SR-FE-02 | [ASVS:V14.4] [T10:A05] |
+| CR-05 | Load code from another origin: `<script src="http…">`, `import … from "http…"` | SR-FE-02 | [CAF:A4.a] [T10:A08] |
+| CR-06 | Build SQL with strings: `execute(f"…")`, `text(f"…")`, `"SELECT …" + x`, `% ` or `.format(` in a SQL string | SR-VAL-03 | [ASVS:V5.3] [WSTG:OTG-INPVAL-005] [T10:A03] |
+| CR-07 | Hard-code secrets: `password/secret/token/api_key = "…"` literals, private keys | SR-CONF-03, SR-AUTH-07 | [CE:SC] [WSTG:OTG-CONFIG-004] [T10:A05] |
+| CR-08 | Turn debug on: `debug=True`, `reload=True` in app code | SR-ERR-02 | [CE:SC] [WSTG:OTG-CONFIG-002] [T10:A05] |
+| CR-09 | Open CORS: `allow_origins=["*"]`, `Access-Control-Allow-Origin: *` | SR-AC-01, SR-FE-05 | [WSTG:OTG-CLIENT-007] [T10:A05] |
+| CR-10 | Disable TLS checks: `verify=False`, `rejectUnauthorized: false`, `NODE_TLS_REJECT_UNAUTHORIZED` | SR-COMM-03 | [CAF:B3.b] [T10:A02] |
+| CR-11 | Log secrets or content: `console.log`/`print`/`logger.*` with password, token, secret, cookie or message body | SR-LOG-02 | [CAF:C1.b] [ASVS:V7.1] [T10:A09] |
+| CR-12 | Use fast or broken hashes: `hashlib.md5`, `hashlib.sha1`, `createHash('md5'/'sha1')` | SR-AUTH-02 | [ASVS:V2.4] [T10:A02] |
+| CR-13 | Run shell commands from code: `shell=True`, `os.system(`, `os.popen(`, `child_process.exec(` | SR-VAL-05 | [WSTG:OTG-INPVAL-013] [T10:A03] |
+| CR-14 | Deserialise untrusted data unsafely: `pickle.load(s)`, `yaml.load(` without `SafeLoader`, `marshal.loads` | SR-VAL-05 | [T10:A08] |
+| CR-15 | Fetch arbitrary URLs from the server with user input (`requests.get(url)` where `url` comes from a request) without an allowlist | SR-AC-01 | [T10:A10] |
+| CR-16 | Weaken containers: `privileged: true`, `network_mode: host`, ports published without `127.0.0.1`, `USER root`, image `:latest` | SR-CONF-04, SR-CONF-05 | [CE:FW] [CE:SC] [CAF:B4.a] [T10:A05] |
+| CR-17 | Expose framework docs in production code paths: `docs_url="/…"` added outside a guarded setting | SR-AC-05 | [CE:FW] [WSTG:OTG-CONFIG-005] [T10:A05] |
+| CR-18 | Weaken the edge: `unsafe-inline`, `unsafe-eval`, `server_tokens on` in nginx or CSP | SR-CONF-01, SR-CONF-02 | [CE:SC] [ASVS:V14.4] [T10:A05] |
+| CR-19 | Call absolute URLs from the front: `fetch("http…")`, `new WebSocket("ws…")` with a host, `credentials: 'include'` | SR-FE-05, SR-SESS-05 | [WSTG:OTG-CLIENT-007] [T10:A01] |
+| CR-20 | Use loose dependency versions: `^`, `~`, `*`, `latest` in `package.json`; `>=`, `~=` or no `==` in `requirements*.txt` | SR-DEP-01 | [CE:SUM] [CAF:A4.a] [T10:A06] |
+
+**Exceptions:** a justified exception is written on the same line as
+`cyber-allow: CR-nn <reason>`. The hook accepts it; the requirement tests list every
+exception so the reviewer sees them (GATE 2). An exception without a reason is refused.
+
+## 5. Test layers and what they prove
+
+| Layer | Folder | Question it answers | Runs against |
+|---|---|---|---|
+| Smoke | `test/smoke/` | Is the stack up and wired? | live + mock |
+| Acceptance | `test/acceptance/` | Does each backlog issue behave as agreed (one test per checkbox)? | mock (+ live where it exists) |
+| **Requirement** | `test/requirement_tests/` | Does the code, configuration and build respect this document (CR rules, headers, containers, versions, catalogue consistency)? | repository files + live build |
+| **Monkey** | `test/monkey_tests/` | Does the UI survive random clicks and random input without errors? (SR-FE-07) | mock + live |
+| **Ethic cyber** (planned) | `test/ethic_cyber_tests/` | Do the `SR-…` requirements hold against a human-led, authorised attack plan (EH-01…EH-17)? | live stack only, after the mock is validated and the BE issues land |
+
+## 6. References (IEEE)
+
+[1] National Cyber Security Centre, *Cyber Essentials: Requirements for IT Infrastructure v3.3*, NCSC, Apr. 2026. (local copy in this folder)
+[2] National Cyber Security Centre, *Cyber Assessment Framework 4.0*, NCSC, 2025. [Online]. Available: https://www.ncsc.gov.uk/collection/cyber-assessment-framework (local copy in this folder)
+[3] OWASP Foundation, *OWASP Testing Guide v4*, 2014. (local copy in this folder)
+[4] OWASP Foundation, *OWASP Application Security Verification Standard 4.0.3*, 2021. [Online]. Available: https://owasp.org/www-project-application-security-verification-standard/
+[5] OWASP Foundation, *OWASP Top 10:2021*, 2021. [Online]. Available: https://owasp.org/Top10/
+[6] FIRST, *Common Vulnerability Scoring System v3.1*, 2019. [Online]. Available: https://www.first.org/cvss/v3.1/specification-document

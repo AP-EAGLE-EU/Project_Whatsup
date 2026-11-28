@@ -12,12 +12,14 @@ the OWASP security framework, and the personal/project documentation.
 | `src/` · `infrastructure/` · `scripts/` | Adopted WhatsUpTeam scaffold — backend (FastAPI), frontend, MySQL infrastructure, env prep |
 | `compose.yaml` · `package.json` · `.env.example` | Docker Compose stack + npm wrappers; `.env.example` is the template for secrets |
 | `.agents/` · `CLAUDE.md` · `AGENTS.md` | Team AI rules & skills (mirrored in `.claude/skills/`) |
+| `.claude/settings.json` · `.claude/hooks/` | Hooks that make AI agents respect `cyber_requirements.md` (block code that breaks coding rules CR-01…CR-20) |
+| `test/` | Smoke · acceptance · requirement · monkey tests (Docker) — `bash test/run-tests.sh`; ethic_cyber tests planned |
 | `AI_USE.md` | AI use log — one row per session |
 | `Project/00. Brief/` | `Coursework_Brief.pdf` |
 | `Project/01. Way_of_working/` | `Way_of_Working.md` (method + story list) · `Weekly_W0x.md` |
-| `Projec`blueprint.md` (design, overview, scoping, architecture, design system)e, design system) |
-| `Project/03. Frameworks/` | `owasp-security-baseline.md` · `OWASP_Testing_Guide_v4.pdf` |
-| `Proje`security-requirements.md` (ASVS oracle) · `Ethical-Hacking-scenario.md`acking-scenario.md` |
+| `Project/02. Design/` | `blueprint.md` (design, overview, scoping, architecture, API contract, design system) |
+| `Project/03. Frameworks/` | `cyber_requirements.md` (single security requirement source, tagged CE · CAF · WSTG · ASVS · T10) · framework PDFs · `archive/` |
+| `Project/04. Stories/` | Story files (B0 retro, B7 front) · `Ethical-Hacking-scenario.md` · `GitHub-issue-comments-FE.md` |
 | `Project/05. Deliverables/` | Four graded artefacts: Scoping (15) · Threat Model (35) · Security Assessment Report (35) · Reflection (15) |
 
 70% of the marks sit on security analysis — the framework and stories feed artefacts 2 and 3.
