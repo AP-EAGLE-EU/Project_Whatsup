@@ -85,8 +85,8 @@ Project/                # coursework documentation only
   00. Brief/            # Coursework_Brief.pdf
   01. Way_of_working/   # this file + weekly reports (Weekly_W01.md, Weekly_W02.md, …)
   02. Design/           # blueprint.md — merged: overview, scoping, architecture, design system · archive/ (retired sources)
-  03. Frameworks/       # owasp-security-baseline.md + OWASP_Testing_Guide_v4.pdf + caf-4.0-baseline.md + NCSC CAF 4.0 PDF
-  04. Stories/          # security-requirements.md + Ethical-Hacking-scenario.md + story files (B0 retro, B7 front)
+  03. Frameworks/       # cyber_requirements.md (single requirement source) + PDFs: Cyber Essentials v3.3, NCSC CAF 4.0, OWASP Testing Guide v4 · archive/ (old baselines)
+  04. Stories/          # Ethical-Hacking-scenario.md + security-requirements.md (pointer) + story files (B0 retro, B7 front)
   05. Deliverables/     # Scoping-document.md · Threat-model.md · Security-assessment-report.md · Reflection.md
 ```
 
@@ -125,6 +125,7 @@ Replaces the old ADR folder. Dated bullets:
 - **2026-11-10** — Back-office scaffold merged in the group repo (PR #27, commit `0e5302d`); retro-documented as story B0 on 2026-11-15.
 - **2026-11-15** — Front built **contract-first** (story B7): API contract v0.1 in the Blueprint §4, a mock build for demos and acceptance tests, no change to the group's back-office code. B1–B3 now cover the API only.
 - **2026-11-15** — The group's **GitHub backlog** becomes the source of truth for sprint work; B stories map to the backlog IDs (table §3). Contract upgraded to **v0.2** as the draft for SH-01 #4: "conversations" (direct + group) replace "channels", plus members, directory, reports and WebSocket conventions. New SR-WS group; EH-17 added; the EH table is the plan for SH-03 #20.
+- **2026-11-22** — **One requirement source**: `03. Frameworks/cyber_requirements.md` merges Cyber Essentials v3.3, NCSC CAF 4.0, OWASP Testing Guide v4, ASVS and Top 10 (one tag per framework on every requirement); the old baselines are archived and `security-requirements.md` points to it (IDs unchanged). Coding rules CR-01…CR-20 are enforced by Claude Code hooks (`.claude/hooks/`, `.claude/settings.json`). New test layers: requirement tests and monkey tests; **ethic_cyber_tests** planned after the mock is validated. Password minimum raised to 12 (SR-AUTH-01) — *proposal, group agreement pending*.
 - **2026-11-15** — NCSC **CAF 4.0** added as the organisational assurance lens (`03. Frameworks/caf-4.0-baseline.md`); new SR-FE group for the front — *proposal, group agreement pending*.
 - **2026-11-15** — Smoke + acceptance tests live in `/test` and run in Docker (Playwright image), because the team removed browser tooling from the front package (commit `53b3f07`).
 

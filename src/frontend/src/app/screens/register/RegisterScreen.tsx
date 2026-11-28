@@ -10,7 +10,8 @@ import { navigate } from '../../../hooks/useRoute';
 import { errorMessage } from '../../../services/apiError';
 import styles from '../screens.module.css';
 
-const MIN_PASSWORD = 8;
+// SR-AUTH-01 [CE:UAC][ASVS:V2.1]: at least 12 characters, no composition rules, no expiry.
+const MIN_PASSWORD = 12;
 const MAX_PASSWORD = 128;
 
 export default function RegisterScreen() {
@@ -79,8 +80,8 @@ export default function RegisterScreen() {
             required
             minLength={MIN_PASSWORD}
             maxLength={MAX_PASSWORD}
-            hint="At least 8 characters. Long passphrases are welcome."
-            error={passwordTooShort ? 'The password must contain at least 8 characters.' : null}
+            hint="At least 12 characters. Tip: three random words make a strong, memorable password."
+            error={passwordTooShort ? 'The password must contain at least 12 characters.' : null}
             value={password}
             onChange={(event) => setPassword(event.target.value)}
           />

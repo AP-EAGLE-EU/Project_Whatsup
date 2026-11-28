@@ -13,5 +13,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY pytest.ini conftest.py ./
 COPY smoke/ ./smoke/
 COPY acceptance/ ./acceptance/
+COPY requirement_tests/ ./requirement_tests/
+COPY monkey_tests/ ./monkey_tests/
 
 CMD ["python", "-m", "pytest"]

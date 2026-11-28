@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Runs the WhatsUp smoke and/or acceptance suites in Docker (no Python or Node needed on the host).
-# Usage, from anywhere (WSL or Git Bash):  bash test/run-tests.sh [smoke|acceptance|all]
+# Runs the WhatsUp test layers in Docker (no Python or Node needed on the host).
+# Usage, from anywhere (WSL or Git Bash):
+#   bash test/run-tests.sh [smoke|acceptance|requirements|monkey|all]
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -8,8 +9,10 @@ cd "$(dirname "$0")/.."
 case "${1:-all}" in
   smoke) target="smoke" ;;
   acceptance) target="acceptance" ;;
-  all) target="smoke acceptance" ;;
-  *) echo "Usage: bash test/run-tests.sh [smoke|acceptance|all]" >&2; exit 2 ;;
+  requirements) target="requirement_tests" ;;
+  monkey) target="monkey_tests" ;;
+  all) target="smoke acceptance requirement_tests monkey_tests" ;;
+  *) echo "Usage: bash test/run-tests.sh [smoke|acceptance|requirements|monkey|all]" >&2; exit 2 ;;
 esac
 
 if [ ! -f .env ]; then

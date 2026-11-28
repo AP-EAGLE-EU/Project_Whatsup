@@ -30,6 +30,8 @@ services:
     environment:
       LIVE_BASE_URL: http://frontend:8080
       MOCK_BASE_URL: http://frontend-mock:8080
+      # Requirement tests read the repository (code, configuration, cyber_requirements.md).
+      REPO_ROOT: /repo
     depends_on:
       frontend:
         condition: service_healthy
@@ -39,3 +41,4 @@ services:
       - app
     volumes:
       - ./test/reports:/tests/reports
+      - ./:/repo:ro

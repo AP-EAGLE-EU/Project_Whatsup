@@ -16,7 +16,7 @@
   runs every command; AI assists planning and reporting only. Evidence is captured by the
   executor on their own screen, **the same day, timestamped, in the story's `evidence/`
   folder — never reconstructed later**.
-- **Oracle:** every attack expects an SR from `security-requirements.md` (this folder)
+- **Oracle:** every attack expects an SR from `../03. Frameworks/cyber_requirements.md` (single requirement source since 2026-11-22; tags show the framework behind each SR)
   to hold. Repelled attack → control confirmed (evidence still kept). Successful attack →
   finding: SR violated, CVSS-scored, remediated, retested.
 

@@ -1,9 +1,10 @@
 # What's Up Teams — Blueprint (merged design document)
 
-- **Status:** v1.1 — 2026-11-15 (v1 adopted 2026-11-04) · **Owner:** the group · **Drafted by:** Ambroise with Claude Code (see root `AI_USE.md`)
+- **Status:** v1.3 — 2026-11-22 (v1 adopted 2026-11-04) · **Owner:** the group · **Drafted by:** Ambroise with Claude Code (see root `AI_USE.md`)
 - **Merge note:** this document merges `overview.md` + `PRD.md` + `architecture.md` + `design-system.md` — those four files are retired by this merge and carry no further authority.
 - **v1.1 changes:** §4 now records the back-office **as built** (group repo commit `0e5302d`, PR #27 merged 2026-11-10) and the **API contract v0.1** between front and back; new §7 *Front-end design* (story B7); CAF 4.0 added to the traceability (§9). Sprint checklist and traceability renumbered §8 and §9.
 - **v1.2 changes (2026-11-15):** aligned with the group's GitHub backlog (`jackoturner/WhatsUpTeam_Coursework` issues #2–#25). The contract becomes **v0.2**, a proposal for **SH-01 (#4)**: "conversations" (direct + group, participants) replace "channels"; group membership (BE-08), a colleague directory, a reports list (BE-09) and **WebSocket conventions** (BE-06) are added. §7 maps every front feature to FE-02…FE-08; §9 maps the B stories to the backlog IDs.
+- **v1.3 changes (2026-11-22):** all security frameworks merged into **one requirement source**, `../03. Frameworks/cyber_requirements.md` (Cyber Essentials v3.3, NCSC CAF 4.0, OWASP Testing Guide v4, ASVS 4.0.3, Top 10:2021 — one tag per framework on every requirement). Coding rules CR-01…CR-20 are enforced by Claude Code hooks (`.claude/hooks/`); password minimum raised to 12 characters (SR-AUTH-01); two new test layers (requirement, monkey) and a planned third (ethic_cyber); §4 lists the requirements still missing from the contract (MFA, account approval).
 
 ## 0. Decision encoded (2026-11-04)
 
@@ -12,7 +13,8 @@
 | **Adopted: the balson dev model** | React + TypeScript/Vite frontend · FastAPI backend (REST now, WebSockets planned) · MySQL · Docker Compose · modular monolith (auth, organisations, messaging, files, audit modules) |
 | **Retired: the Flask/SQLite/Jinja2 proposal** | Superseded because the team model was adopted; the stack is challenged through the OWASP security requirements, not through toolchain preferences |
 | **2026-11-15 — Front built contract-first** | The front (story B7) is written against the API contract v0.1 (§4). It integrates for real with what the back-office serves today (`/api/health`, `/api/greetings/hello`). A **mock build** (`VITE_API_MODE=mock`) runs every screen in the browser until stories B1–B3 deliver the endpoints. The group's back-office code is not modified |
-| **2026-11-15 — CAF 4.0 added** | NCSC CAF 4.0 is the organisational assurance lens over the OWASP SRs (`../03. Frameworks/caf-4.0-baseline.md`) |
+| **2026-11-15 — CAF 4.0 added** | NCSC CAF 4.0 is the organisational assurance lens over the OWASP SRs (now part of `../03. Frameworks/cyber_requirements.md`) |
+| **2026-11-22 — One requirement source, enforced** | `../03. Frameworks/cyber_requirements.md` replaces `security-requirements.md` and the two framework baselines (archived). Every requirement is tagged `[CE:…]` `[CAF:…]` `[WSTG:OTG-…]` `[ASVS:…]` `[T10:…]` `[STRIDE:…]`. Hooks block code that breaks the coding rules (CR-01…CR-20) before it is written; requirement tests re-check the whole repository |
 
 ## 1. Vision & users
 
@@ -199,6 +201,13 @@ TypeScript source of truth: `src/frontend/src/types/api.ts`.
 - **Delivery is at-least-once:** the front de-duplicates by `message.id` and orders by `id`. After a reconnect it calls `GET …/messages?after_id=<last id>` to catch up; while the socket is down it polls every 3 s.
 - Session expiry or logout closes the socket (4401).
 
+**Required by `cyber_requirements.md` but not yet in the contract (to add when SH-01 is agreed):**
+
+- **MFA** for every user, mandatory for `org_admin` — SR-AUTH-06 [CE:UAC] [CAF:B2.a]: Cyber Essentials v3.3 requires MFA for authentication to cloud services, so a customer can only stay certified if WhatsUp offers it. Proposed routes: `POST /api/auth/mfa/setup`, `POST /api/auth/mfa/verify`, login answering `{"mfa_required": true}`.
+- **Account approval and disabling** — SR-AC-06 [CE:UAC]: `POST /api/auth/register` creates a *pending* account; `PATCH /api/admin/users/{id}` gains `{"status": "active" | "disabled"}`; disabling revokes the user's sessions.
+- **Password policy** — SR-AUTH-01: 12 to 128 characters, no composition rules (already applied by the front and the mock).
+- **Brute force** — SR-AUTH-04: at most 10 attempts in 5 minutes per account (CE); the mock locks after 5.
+
 **Deferred (v0.3):** attachment preview, message editing/deletion, organisation membership screens
 (adding users to an organisation), external-service integration (BE-10 #24 / FE-08 #25 — no provider chosen).
 
@@ -323,15 +332,22 @@ mock is **never** a security control: it runs in the browser and can always be b
 | Registration never signs in by itself (fresh session at login) | `RegisterScreen` | SR-SESS-03 |
 | WebSocket frames parsed like API responses; unknown types ignored; 4401 → sign in | `liveRealtime.ts`, `parsers.ts` | SR-WS-03, SR-FE-03 |
 | Upload pre-checks (type allowlist by MIME **and** extension, 5 MB) with size feedback | `Composer.tsx` | **UX only** — SR-FILE-01 on the server |
+| Password 12–128 characters, no composition rules (CE + ASVS) | `RegisterScreen.tsx`, mock | SR-AUTH-01 |
+
+Every control above is a requirement of `../03. Frameworks/cyber_requirements.md`. The **coding rules CR-01…CR-20** (no HTML sinks, no web storage for secrets, no inline style/script, no string-built SQL, no hard-coded secret, no debug, exact dependency versions…) are enforced by the hooks in `.claude/hooks/`: an agent's write that breaks one is refused before it reaches the file, and the Stop hook re-checks changed files before the agent finishes.
 
 ### Tests
 
-`test/` at the repository root (pytest + Playwright Chromium, run in Docker, no host install):
-**smoke** (stack wired: healthz, SPA, proxy, DB greeting, baseline headers, browser boot) and
-**acceptance**, one file per backlog issue and one test per acceptance checkbox
-(`test_fe02_ac4_…` = FE-02, 4th checkbox): `test_fe02_login.py` … `test_fe07_reports_audit.py`
-on the mock build, `test_acceptance_live.py` on the live stack. 45 tests, all passing on
-2026-11-15. Command: `bash test/run-tests.sh` — details in `test/README.md`.
+`test/` at the repository root (pytest + Playwright Chromium, run in Docker, no host install).
+Command: `bash test/run-tests.sh [smoke|acceptance|requirements|monkey|all]` — details in `test/README.md`.
+
+| Layer | Folder | Proves | Status |
+|---|---|---|---|
+| Smoke | `test/smoke/` | the stack is up and wired (healthz, SPA, proxy, DB greeting, headers, browser boot) | running |
+| Acceptance | `test/acceptance/` | each backlog issue behaves as agreed — one test per checkbox (`test_fe02_ac4_…` = FE-02, 4th checkbox) | running |
+| Requirement | `test/requirement_tests/` | the code, configuration and build respect `cyber_requirements.md`: the 20 coding rules over the whole repo (same engine as the hooks), headers, containers, ports, versions, live bundle, catalogue consistency; known gaps as strict xfail | running (2026-11-22) |
+| Monkey | `test/monkey_tests/` | seeded random clicks and inputs never break the UI (no uncaught error, no blank screen) — SR-FE-07 | running (2026-11-22) |
+| Ethic cyber | `test/ethic_cyber_tests/` | the SR requirements hold against the human-led, authorised attack plan (EH-01…EH-17) | **planned** — after the mock is validated and the BE issues land |
 
 ### Backlog coverage (GitHub issues, frontend)
 
@@ -361,8 +377,8 @@ on the mock build, `test_acceptance_live.py` on the live stack. 45 tests, all pa
 
 ## 9. Traceability
 
-- **Oracle:** `../04. Stories/security-requirements.md` is the oracle for every test in `../04. Stories/Ethical-Hacking-scenario.md` — each attack expects an SR to hold; a breach is a CVSS-scored finding, a pass confirms a control. This blueprint is the Q1 input (*what we build*) that those SRs govern.
-- **CAF 4.0:** `../03. Frameworks/caf-4.0-baseline.md` groups the SRs into NCSC CAF contributing outcomes (B2.a identity and access, B3.b data in transit, B4.a secure by design, A4.b secure software development, C1 logging…) with an honest self-assessment. It gives the business-impact language for Artefacts 2 and 3.
+- **Oracle:** `../03. Frameworks/cyber_requirements.md` (single requirement source since 2026-11-22; `../04. Stories/security-requirements.md` now points to it) is the oracle for every test in `../04. Stories/Ethical-Hacking-scenario.md` — each attack expects an SR to hold; a breach is a CVSS-scored finding, a pass confirms a control. This blueprint is the Q1 input (*what we build*) that those SRs govern.
+- **Frameworks:** every requirement in `../03. Frameworks/cyber_requirements.md` carries its tags — `[CE:FW|SC|SUM|UAC|MP]` Cyber Essentials v3.3, `[CAF:…]` CAF 4.0 contributing outcomes, `[WSTG:OTG-…]` the OWASP Testing Guide v4 test that verifies it, `[ASVS:…]`, `[T10:…]`, `[STRIDE:…]`. Grep a tag to see what one framework asks. The CAF tags group the SRs into NCSC CAF contributing outcomes (B2.a identity and access, B3.b data in transit, B4.a secure by design, A4.b secure software development, C1 logging…) with an honest self-assessment. It gives the business-impact language for Artefacts 2 and 3.
 - **Stories:** `../04. Stories/B0-back-office-scaffold-retro.md` (what the back-office is today) · `../04. Stories/B7-front-end-screens.md` (the front, contract v0.2, tests).
 - **Group backlog (GitHub, source of truth for sprint work):** B0 = BE-01 #2 + FE-01 #3 (closed) · B1 = BE-02 #5, BE-03 #6, BE-04 #8 · B2 = BE-05 #9, BE-06 #11, BE-07 #13 · B3 = BE-08 #15, BE-09 #17 · B7 = FE-02…FE-07 (#7, #10, #12, #14, #16, #18) · SH-01 #4 = the contract in §4 · SH-03 #20 = security smoke tests on the five scenarios (human-executed, see `Ethical-Hacking-scenario.md`).
 - **Artefacts:** this blueprint feeds Artefact 1 (Scoping Document — vision, scope, architecture, deployment evidence), Artefact 2 (Threat Model — attack surface preview → STRIDE story A1, sprint-1 deliverables), Artefact 3 (Security Assessment Report — the surfaces tested against the SRs) and Artefact 4 (Reflection — decisions recorded in section 0).
