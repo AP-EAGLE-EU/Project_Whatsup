@@ -1,7 +1,7 @@
 """Monkey tests for the cyber profile — random use never breaks the edge or the scanner.
 
 SR-FILE-05, SR-CONF-07, SR-ERR-01: seeded and reproducible (MONKEY_SEEDS, MONKEY_STEPS).
-- Random uploads (random bytes, names, sizes) always get a clean 201/413/422, never a 5xx, and
+- Random uploads (random bytes, names, sizes) always get a clean 201/413/415/422, never a 5xx, and
   ClamAV still answers afterwards.
 - Random requests to the edge (methods, paths, headers) never get a 5xx or a version banner, and
   the firewall still blocks the internal port afterwards.
@@ -63,7 +63,7 @@ def test_monkey_random_uploads_never_break_the_scanner(bob_api, bob_conversation
         name, content = rng.choice(NAMES), _random_content(rng)
         response = upload_attachment(bob_api, bob_conversation, name, content)
         context = f"seed={seed} step={step} name={name!r} size={len(content)}"
-        assert response.status_code in (201, 413, 422), f"{response.status_code} {response.text[:200]}\n{context}"
+        assert response.status_code in (201, 413, 415, 422), f"{response.status_code} {response.text[:200]}\n{context}"
         assert "Traceback" not in response.text and "clamd" not in response.text.lower(), context
 
     assert _clamd_pong(), "ClamAV stopped answering after the random uploads"

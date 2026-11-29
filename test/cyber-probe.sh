@@ -9,6 +9,8 @@
 #   ban-check.json             ban -> probe-a blocked, probe-b fine -> unban (CY-03 AC3/AC4)
 # Called by: bash test/run-tests.sh cyber   (the cyber stack must already be up)
 set -euo pipefail
+# Git Bash on Windows would rewrite container paths such as /opt/… into C:/Program Files/Git/…
+export MSYS_NO_PATHCONV=1
 
 cd "$(dirname "$0")/.."
 out=test/reports/cyber
