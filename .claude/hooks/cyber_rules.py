@@ -20,7 +20,8 @@ REQUIREMENTS_DOC = "Project/03. Frameworks/cyber_requirements.md"
 
 # Folders where the coding rules apply (paths relative to the repository root, POSIX style).
 SCOPE_PREFIXES = ("src/", "infrastructure/", "scripts/")
-SCOPE_FILES = ("compose.yaml", "compose.override.yaml", "test/compose.test.yaml", "test/Dockerfile")
+SCOPE_FILES = ("compose.yaml", "compose.override.yaml", "compose.cyber.yaml", "test/compose.test.yaml",
+               "test/compose.cyber.test.yaml", "test/Dockerfile")
 EXCLUDED_PARTS = ("node_modules/", "dist/", "__pycache__/", ".venv/")
 MOCK_DIR = "src/frontend/src/services/mock/"
 
