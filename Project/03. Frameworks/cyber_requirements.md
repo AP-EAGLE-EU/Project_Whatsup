@@ -58,6 +58,7 @@ and points to the Software Security Code of Practice for them (§D vii). We use 
 | SR-AUTH-05 | MUST | Logout invalidates the session **server-side**, not only the cookie | [ASVS:V3.3] [WSTG:OTG-SESS-006] [T10:A07] [STRIDE:S] | ACC (`test_fe02_ac3`) · ETH | Mock |
 | SR-AUTH-06 | MUST | **MFA** (TOTP or passkey/FIDO2) available to every user and **mandatory for `org_admin`** accounts | [CE:UAC] [CAF:B2.a] [CAF:B2.c] [ASVS:V2.8] [T10:A07] [STRIDE:S] | ETH | **Gap** — no backlog issue yet (proposal for the group) |
 | SR-AUTH-07 | MUST | No default or guessable credentials outside local development: `.env.example` values are for local use only; demo accounts exist only in the mock build | [CE:SC] [CE:FW] [WSTG:OTG-AUTHN-002] [T10:A07] | HOOK (CR-07) · REQ | Met |
+| SR-AUTH-08 | MUST | Repeated failed logins from one source address (**10 in 5 minutes**) **ban that address at the edge firewall for 10 minutes** (Fail2ban), on top of the application's per-address throttle (5 per minute → 429); other addresses keep working; every ban is logged | [CE:UAC] [CE:FW] [ASVS:V2.2] [WSTG:OTG-AUTHN-003] [T10:A07] [STRIDE:S] | REQ · ACC · ETH (EH-03) | Planned (cyber profile) |
 
 ### SR-SESS — Session management
 
@@ -99,7 +100,7 @@ and points to the Software Security Code of Practice for them (§D vii). We use 
 | SR-FILE-02 | MUST | Stored under a server-generated name outside the web root; served only through an authorised route with `Content-Disposition: attachment` | [ASVS:V12.4] [ASVS:V12.5] [WSTG:OTG-AUTHZ-001] [T10:A01] [STRIDE:I] | ETH | Planned (BE-07) |
 | SR-FILE-03 | MUST | Active content (HTML, SVG, scripts) refused | [ASVS:V12.1] [WSTG:OTG-BUSLOGIC-009] [T10:A03] [STRIDE:T] | ACC (`test_fe05_ac1`) · ETH | Mock |
 | SR-FILE-04 | MUST | The user's file name never builds a filesystem path (no `../`) | [ASVS:V12.3] [WSTG:OTG-AUTHZ-001] [T10:A01] [STRIDE:T] | ETH · MAN | Planned (BE-07) |
-| SR-FILE-05 | SHOULD | Uploaded files scanned for malware (e.g. ClamAV) before being offered for download; at minimum, quarantined until type checks pass | [CE:MP] [CAF:B4.a] [WSTG:OTG-BUSLOGIC-009] [T10:A08] | ETH · MAN | Planned |
+| SR-FILE-05 | SHOULD | Uploaded files (attachments **and** avatars) scanned by **ClamAV** before they are stored: infected → refused (422) and audited; scanner unreachable → upload refused (503, fail closed) | [CE:MP] [CAF:B4.a] [WSTG:OTG-BUSLOGIC-009] [T10:A08] | REQ · ACC · MNK · ETH · MAN | Planned (cyber profile) |
 
 ### SR-COMM — Communications
 
@@ -135,6 +136,7 @@ and points to the Software Security Code of Practice for them (§D vii). We use 
 | SR-CONF-04 | MUST | Containers run as non-root; base images pinned by version tag (never `latest`); no `privileged`, no host network | [CE:SC] [CAF:B4.b] [ASVS:V14.1] [T10:A05] | HOOK (CR-16) · REQ | Met (digest pinning: SHOULD, not done) |
 | SR-CONF-05 | MUST | Only the nginx edge is published, and only on `127.0.0.1`; database on an `internal` network; nothing listens that is not needed | [CE:FW] [CAF:B4.a] [ASVS:V14.1] [WSTG:OTG-CONFIG-001] [T10:A05] [STRIDE:I] | HOOK (CR-16) · REQ | Met |
 | SR-CONF-06 | MUST | No unnecessary software or services in runtime images (no dev server, no test tools, no shell scripts that are not used) | [CE:SC] [CAF:B4.b] [WSTG:OTG-CONFIG-002] | REQ · MAN | Met |
+| SR-CONF-07 | MUST | **Linux firewall (nftables) on the edge**: inbound default-deny; only TCP **80** (redirect) and **443** (TLS) accepted; every other port dropped, including listeners that exist inside the edge | [CE:FW] [CAF:B4.a] [ASVS:V14.1] [WSTG:OTG-CONFIG-001] [T10:A05] [STRIDE:I] | REQ · ACC · ETH (EH-01) | Planned (cyber profile) |
 
 ### SR-DEP — Dependencies and updates
 
