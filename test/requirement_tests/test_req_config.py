@@ -148,12 +148,12 @@ def test_sr_auth_01_minimum_password_length_is_12():
 
 # --- Known gaps (strict xfail) ---------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="SR-AC-05 gap (B0): FastAPI docs exposed in every target")
+@pytest.mark.xfail(strict=True, reason="SR-AC-05 gap: the backend still serves FastAPI docs; the cyber edge blocks them")
 def test_sr_ac_05_framework_docs_are_disabled():
     main = read("src/backend/app/main.py")
     assert not re.search(r'docs_url="/', main) and not re.search(r'openapi_url="/', main)
 
 
-@pytest.mark.xfail(strict=True, reason="SR-COMM-01 gap: no TLS listener yet (planned with B4/A5)")
+@pytest.mark.xfail(strict=True, reason="SR-COMM-01: the development front is plain HTTP; TLS is at the cyber edge (test_req_cyber)")
 def test_sr_comm_01_nginx_terminates_tls():
     assert re.search(r"listen\s+\d+\s+ssl", NGINX)
