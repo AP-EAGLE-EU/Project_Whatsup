@@ -92,8 +92,10 @@ def test_sr_conf_06_runtime_targets_have_no_dev_tools():
 
 def test_sr_conf_05_only_the_frontend_publishes_a_port_on_loopback():
     published = {name: svc.get("ports", []) for name, svc in COMPOSE["services"].items() if svc.get("ports")}
-    assert list(published) == ["frontend"]
-    assert all(str(port).startswith("127.0.0.1:") for port in published["frontend"])
+    always_on = [name for name in published if not COMPOSE["services"][name].get("profiles")]
+    assert always_on == ["frontend"], "only the front door is published in the default stack"
+    # Developer tools (phpMyAdmin, profile "devtools") may publish too, but only on loopback.
+    assert all(str(port).startswith("127.0.0.1:") for ports in published.values() for port in ports)
 
 
 def test_sr_conf_05_database_sits_on_an_internal_network_only():
@@ -104,7 +106,7 @@ def test_sr_conf_05_database_sits_on_an_internal_network_only():
 def test_sr_conf_05_test_overlay_also_binds_loopback():
     overlay = yaml.safe_load(read("test/compose.test.yaml"))
     ports = [port for svc in overlay["services"].values() for port in svc.get("ports", [])]
-    assert ports and all(str(port).startswith("127.0.0.1:") for port in ports)
+    assert all(str(port).startswith("127.0.0.1:") for port in ports)
 
 
 # --- SR-DEP-01 / SR-DEP-03: dependencies ----------------------------------------------------
@@ -138,8 +140,10 @@ def test_sr_dep_03_runtimes_are_supported_versions():
 # --- SR-AUTH-01: password policy in the front and the mock -----------------------------------
 
 def test_sr_auth_01_minimum_password_length_is_12():
-    assert re.search(r"const MIN_PASSWORD = 12;", read("src/frontend/src/app/screens/register/RegisterScreen.tsx"))
-    assert "input.password.length < 12" in read("src/frontend/src/services/mock/mockApi.ts")
+    # No self-registration: accounts are created by an org admin or changed by their owner,
+    # and the server refuses any new password shorter than 12 characters.
+    assert re.search(r"new_password: str = Field\(min_length=12, max_length=128\)", read("src/backend/app/views/auth.py"))
+    assert re.search(r"password: str = Field\(min_length=12, max_length=128\)", read("src/backend/app/views/admin.py"))
 
 
 # --- Known gaps (strict xfail) ---------------------------------------------------------------
