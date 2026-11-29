@@ -1,25 +1,28 @@
 # WhatsUp Coursework — Personal Workshop (Ambroise)
 
-Personal workshop for the WhatsUp coursework. Application code and shared team work live in
-the **group repo** (https://github.com/jackoturner/WhatsUp_Coursework). This repo carries the
-adopted scaffold (binaries + code + installation at the root, per the 2026-11-04 decision),
-the OWASP security framework, and the personal/project documentation.
+Personal workshop for the WhatsUp coursework. Shared team work lives in the **group repo**
+(https://github.com/jackoturner/WhatsUp_Coursework). Since 2026-11-29 this repo carries
+**Evan's application** merged from the group branch `login_branch` (code identical to it), plus
+the cyber hardening of story CY (firewall, Fail2ban, ClamAV, TLS edge), the security framework,
+and the personal/project documentation.
 
 ## Structure
 
 | Item | Purpose |
 |---|---|
-| `src/` · `infrastructure/` · `scripts/` | Adopted WhatsUpTeam scaffold — backend (FastAPI), frontend, MySQL infrastructure, env prep |
+| `src/` · `infrastructure/database/` · `scripts/` · `docs/` | Evan's application (group branch `login_branch`): FastAPI backend, React front, MySQL, his guides in `docs/` |
 | `compose.yaml` · `package.json` · `.env.example` | Docker Compose stack + npm wrappers; `.env.example` is the template for secrets |
+| `compose.cyber.yaml` · `infrastructure/edge*/` · `infrastructure/guard/` · `infrastructure/clamav/` | **Cyber profile** (story CY): TLS edge on 80/443 only, nftables firewall + Fail2ban, ClamAV upload scanning |
+| `archive/` | The former mock front-end, kept for reference (not built) |
 | `.agents/` · `CLAUDE.md` · `AGENTS.md` | Team AI rules & skills (mirrored in `.claude/skills/`) |
 | `.claude/settings.json` · `.claude/hooks/` | Hooks that make AI agents respect `cyber_requirements.md` (block code that breaks coding rules CR-01…CR-20) |
-| `test/` | Smoke · acceptance · requirement · monkey tests (Docker) — `bash test/run-tests.sh`; ethic_cyber tests planned |
+| `test/` | Smoke · acceptance · requirement · monkey tests (Docker) — `bash test/run-tests.sh`; cyber profile — `bash test/run-tests.sh cyber`; Kali outside view — `bash test/run-tests.sh ethic` |
 | `AI_USE.md` | AI use log — one row per session |
 | `Project/00. Brief/` | `Coursework_Brief.pdf` |
 | `Project/01. Way_of_working/` | `Way_of_Working.md` (method + story list) · `Weekly_W0x.md` |
 | `Project/02. Design/` | `blueprint.md` (design, overview, scoping, architecture, API contract, design system) |
 | `Project/03. Frameworks/` | `cyber_requirements.md` (single security requirement source, tagged CE · CAF · WSTG · ASVS · T10) · framework PDFs · `archive/` |
-| `Project/04. Stories/` | Story files (B0 retro, B7 front) · `Ethical-Hacking-scenario.md` · `GitHub-issue-comments-FE.md` |
+| `Project/04. Stories/` | Story files (B0 retro, B7 front, CY cyber hardening) · `Ethical-Hacking-scenario.md` · `GitHub-issue-comments-FE.md` |
 | `Project/05. Deliverables/` | Four graded artefacts: Scoping (15) · Threat Model (35) · Security Assessment Report (35) · Reflection (15) |
 
 70% of the marks sit on security analysis — the framework and stories feed artefacts 2 and 3.
@@ -39,9 +42,19 @@ npm run dev            # prepares env, builds and starts the compose stack
 
 Frontend on `127.0.0.1:3000` (`FRONTEND_PORT` overridable); backend health at `/api/health`.
 
-**Tests and mock demo** (story B7): `bash test/run-tests.sh` runs the smoke + acceptance suites in
-Docker and leaves the mock front (every screen, fictional demo data) on `127.0.0.1:3001`.
-See [test/README.md](test/README.md), including the Windows 11 + Docker Desktop + WSL set-up.
+**Cyber profile** (story CY) — the same application behind a hardened edge:
+
+```bash
+docker compose -f compose.yaml -f compose.cyber.yaml up --build --detach
+```
+
+Then open **https://127.0.0.1** (certificate from the coursework's local CA, so the browser
+warns once). Only ports 80 (redirect) and 443 are published; 10 refused logins in 5 minutes
+ban the address for 10 minutes; uploads are scanned by ClamAV.
+
+**Tests:** `bash test/run-tests.sh` (development stack), `bash test/run-tests.sh cyber`
+(cyber profile), `bash test/run-tests.sh ethic` (Kali, outside view). See
+[test/README.md](test/README.md), including the Windows 11 + Docker Desktop + WSL set-up.
 
 ## Method
 

@@ -1,6 +1,6 @@
 # WhatsUp — Cyber Requirements (single source for coding and testing)
 
-- **Version:** 1.0 · **Date:** 2026-11-22 · **Owner:** Ambroise (cyber referent) · Drafted with Claude Code (see root `AI_USE.md`)
+- **Version:** 1.1 (story CY: firewall, Fail2ban, ClamAV, TLS edge) · **Date:** 2026-11-29 · **Owner:** Ambroise (cyber referent) · Drafted with Claude Code (see root `AI_USE.md`)
 - **Status:** Proposal for the group — **mandatory for every agent and developer working in this repository** (enforced by the hooks in `.claude/hooks/`)
 - **Replaces:** `../04. Stories/security-requirements.md` (now a pointer to this file), `archive/owasp-security-baseline.md`, `archive/caf-4.0-baseline.md`. Requirement IDs (`SR-…`) are **unchanged**, so tests, stories and the ethical-hacking plan keep working.
 - **Applies to:** the whole WhatsUp stack — React front (`src/frontend`), FastAPI back (`src/backend`), MySQL (`infrastructure/`), Docker Compose, nginx edge.
@@ -28,10 +28,10 @@ Every requirement carries **framework tags**, so you always know which framework
 | `REQ` | Checked by the **requirement tests** (code, configuration, build) | `test/requirement_tests/` |
 | `ACC` | Checked by an **acceptance test** of a backlog issue | `test/acceptance/` |
 | `MNK` | Robustness checked by the **monkey tests** (random use) | `test/monkey_tests/` |
-| `ETH` | To verify with the **ethic_cyber_tests**, after the mock is validated (human-executed, rules of engagement in `../04. Stories/Ethical-Hacking-scenario.md`) | `test/ethic_cyber_tests/` (planned) |
+| `ETH` | To verify with the **ethical-hacking plan**, human-executed (rules of engagement in `../04. Stories/Ethical-Hacking-scenario.md`), from the Kali container | `test/ethic_cyber_tests/` |
 | `MAN` | Manual review (code review, GATE 2) | pull request |
 
-**Status** (2026-11-22): `Met` = true in today's code · `Mock` = specified, implemented and tested in the front's mock build, back-end pending (BE issues) · `Gap` = known gap, tracked as a future finding · `Planned` = not built yet.
+**Status** (2026-11-22, cyber rows 2026-11-29): `Met` = true in today's code · `Met (cyber profile)` = true when the stack runs with `compose.cyber.yaml` (story CY) · `Mock` = specified, implemented and tested in the front's mock build, back-end pending (BE issues) · `Gap` = known gap, tracked as a future finding · `Planned` = not built yet.
 
 ### Scope note — Cyber Essentials and a web application
 
@@ -58,7 +58,7 @@ and points to the Software Security Code of Practice for them (§D vii). We use 
 | SR-AUTH-05 | MUST | Logout invalidates the session **server-side**, not only the cookie | [ASVS:V3.3] [WSTG:OTG-SESS-006] [T10:A07] [STRIDE:S] | ACC (`test_fe02_ac3`) · ETH | Mock |
 | SR-AUTH-06 | MUST | **MFA** (TOTP or passkey/FIDO2) available to every user and **mandatory for `org_admin`** accounts | [CE:UAC] [CAF:B2.a] [CAF:B2.c] [ASVS:V2.8] [T10:A07] [STRIDE:S] | ETH | **Gap** — no backlog issue yet (proposal for the group) |
 | SR-AUTH-07 | MUST | No default or guessable credentials outside local development: `.env.example` values are for local use only; demo accounts exist only in the mock build | [CE:SC] [CE:FW] [WSTG:OTG-AUTHN-002] [T10:A07] | HOOK (CR-07) · REQ | Met |
-| SR-AUTH-08 | MUST | Repeated failed logins from one source address (**10 in 5 minutes**) **ban that address at the edge firewall for 10 minutes** (Fail2ban), on top of the application's per-address throttle (5 per minute → 429); other addresses keep working; every ban is logged | [CE:UAC] [CE:FW] [ASVS:V2.2] [WSTG:OTG-AUTHN-003] [T10:A07] [STRIDE:S] | REQ · ACC · ETH (EH-03) | Planned (cyber profile) |
+| SR-AUTH-08 | MUST | Repeated failed logins from one source address (**10 in 5 minutes**) **ban that address at the edge firewall for 10 minutes** (Fail2ban), on top of the application's per-address throttle (5 per minute → 429); other addresses keep working; every ban is logged | [CE:UAC] [CE:FW] [ASVS:V2.2] [WSTG:OTG-AUTHN-003] [T10:A07] [STRIDE:S] | REQ · ACC · ETH (EH-03) | Met (cyber profile) — mechanism: `test_cy03_ac3_banned_address_cannot_connect`; end-to-end: EH-03 (human) |
 
 ### SR-SESS — Session management
 
@@ -78,7 +78,7 @@ and points to the Software Security Code of Practice for them (§D vii). We use 
 | SR-AC-02 | MUST | Object checks: messages only for **participants**; members changed only by a **manager of that group**; profiles expose public fields only | [ASVS:V4.2] [CAF:B2.a] [WSTG:OTG-AUTHZ-002] [T10:A01] [STRIDE:E/I] | ACC (`test_fe03_ac4`, `test_fe06_ac3`) · ETH | Mock |
 | SR-AC-03 | MUST | No IDOR: guessing an ID grants nothing; another organisation's objects answer exactly like missing ones (404) | [ASVS:V4.2] [WSTG:OTG-AUTHZ-004] [T10:A01] [STRIDE:I] | ACC (`test_fe07_ac4`) · ETH | Mock |
 | SR-AC-04 | MUST | Every authorisation decision is server-side; hidden buttons and route guards are UX only | [ASVS:V4.1] [CAF:B2.c] [WSTG:OTG-AUTHZ-003] [T10:A01] [STRIDE:E] | ACC (`test_fe06_ac4`) · ETH · MAN | Mock |
-| SR-AC-05 | MUST | No admin, debug or documentation interface reachable in the deployment under test (FastAPI `/api/docs`, `/api/openapi.json` off in `runtime`) | [CE:FW] [CE:SC] [ASVS:V14.3] [WSTG:OTG-CONFIG-005] [T10:A05] [STRIDE:I] | REQ (xfail until fixed) · ETH | **Gap** (B0) |
+| SR-AC-05 | MUST | No admin, debug or documentation interface reachable in the deployment under test (FastAPI `/api/docs`, `/api/openapi.json` off in `runtime`) | [CE:FW] [CE:SC] [ASVS:V14.3] [WSTG:OTG-CONFIG-005] [T10:A05] [STRIDE:I] | REQ (xfail until fixed) · ACC (`test_cy01_ac5_framework_docs_are_not_reachable_through_the_edge`) · ETH | Met at the edge (cyber profile) / **Gap** (the backend still serves the docs) |
 | SR-AC-06 | MUST | Account lifecycle: new accounts need **approval** (org admin or invitation); admins can **disable** an account, which revokes its sessions; privileges removed when no longer needed | [CE:UAC] [CAF:B2.a] [CAF:B2.c] [ASVS:V4.1] [WSTG:OTG-IDENT-003] [T10:A01] | ETH | **Gap** — self-registration is open in contract v0.2 (proposal for SH-01) |
 | SR-AC-07 | SHOULD | Administration done with a dedicated `org_admin` account, not a daily chat account | [CE:UAC] [CAF:B2.c] [WSTG:OTG-IDENT-001] | MAN | Mock (demo `itadmin`) |
 
@@ -100,15 +100,15 @@ and points to the Software Security Code of Practice for them (§D vii). We use 
 | SR-FILE-02 | MUST | Stored under a server-generated name outside the web root; served only through an authorised route with `Content-Disposition: attachment` | [ASVS:V12.4] [ASVS:V12.5] [WSTG:OTG-AUTHZ-001] [T10:A01] [STRIDE:I] | ETH | Planned (BE-07) |
 | SR-FILE-03 | MUST | Active content (HTML, SVG, scripts) refused | [ASVS:V12.1] [WSTG:OTG-BUSLOGIC-009] [T10:A03] [STRIDE:T] | ACC (`test_fe05_ac1`) · ETH | Mock |
 | SR-FILE-04 | MUST | The user's file name never builds a filesystem path (no `../`) | [ASVS:V12.3] [WSTG:OTG-AUTHZ-001] [T10:A01] [STRIDE:T] | ETH · MAN | Planned (BE-07) |
-| SR-FILE-05 | SHOULD | Uploaded files (attachments **and** avatars) scanned by **ClamAV** before they are stored: infected → refused (422) and audited; scanner unreachable → upload refused (503, fail closed) | [CE:MP] [CAF:B4.a] [WSTG:OTG-BUSLOGIC-009] [T10:A08] | REQ · ACC · MNK · ETH · MAN | Planned (cyber profile) |
+| SR-FILE-05 | SHOULD | Uploaded files (attachments **and** avatars) scanned by **ClamAV** before they are stored: infected → refused (422) and audited; scanner unreachable → upload refused (503, fail closed) | [CE:MP] [CAF:B4.a] [WSTG:OTG-BUSLOGIC-009] [T10:A08] | REQ · ACC (`test_cy02_ac1_eicar_attachment_is_refused`) · MNK · ETH · MAN | Met (cyber profile; the backend scans whenever `CLAMAV_HOST` is set) |
 
 ### SR-COMM — Communications
 
 | ID | Level | Requirement | Framework tags | Verified by | Status |
 |---|---|---|---|---|---|
-| SR-COMM-01 | MUST | All client traffic over TLS at nginx (self-signed accepted for the coursework, fingerprint documented) | [CAF:B3.b] [ASVS:V9.1] [WSTG:OTG-CRYPST-003] [WSTG:OTG-AUTHN-001] [T10:A02] [STRIDE:I] | REQ (xfail until fixed) · ETH | **Gap** (plain HTTP :3000) |
-| SR-COMM-02 | MUST | TLS ≥ 1.2, intermediate cipher profile, weak protocols off | [CAF:B3.b] [ASVS:V9.1] [WSTG:OTG-CRYPST-001] [T10:A02] | ETH | Gap |
-| SR-COMM-03 | MUST | HTTP → HTTPS redirect, HSTS, no mixed content; never disable certificate checks in code | [CAF:B3.b] [ASVS:V9.1] [WSTG:OTG-CONFIG-007] [T10:A02] | HOOK (CR-10) · ETH | Gap (TLS) / Met (code) |
+| SR-COMM-01 | MUST | All client traffic over TLS at nginx (self-signed accepted for the coursework, fingerprint documented) | [CAF:B3.b] [ASVS:V9.1] [WSTG:OTG-CRYPST-003] [WSTG:OTG-AUTHN-001] [T10:A02] [STRIDE:I] | REQ · ACC (`test_cy01_ac4_http_redirects_and_https_uses_modern_tls_with_hsts`) · ETH | Met (cyber profile: edge + coursework CA) / Gap (development stack, plain HTTP :3000) |
+| SR-COMM-02 | MUST | TLS ≥ 1.2, intermediate cipher profile, weak protocols off | [CAF:B3.b] [ASVS:V9.1] [WSTG:OTG-CRYPST-001] [T10:A02] | REQ · ETH (EH-13, `check-edge.sh`) | Met (cyber profile) |
+| SR-COMM-03 | MUST | HTTP → HTTPS redirect, HSTS, no mixed content; never disable certificate checks in code | [CAF:B3.b] [ASVS:V9.1] [WSTG:OTG-CONFIG-007] [T10:A02] | HOOK (CR-10) · REQ · ACC · ETH | Met (cyber profile) / Met (code) |
 
 ### SR-ERR — Errors
 
@@ -133,10 +133,10 @@ and points to the Software Security Code of Practice for them (§D vii). We use 
 | SR-CONF-01 | MUST | Security headers on every response: CSP `default-src 'self'` without `unsafe-inline`/`unsafe-eval`, `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy` | [CE:SC] [CAF:B4.b] [ASVS:V14.4] [WSTG:OTG-CLIENT-009] [T10:A05] | HOOK (CR-18) · REQ · ETH | Met |
 | SR-CONF-02 | MUST | No version banners (`server_tokens off`, no framework version headers) | [CE:SC] [ASVS:V14.3] [WSTG:OTG-INFO-002] [WSTG:OTG-INFO-008] [T10:A05] | HOOK (CR-18) · REQ | Met |
 | SR-CONF-03 | MUST | No secret in the repository: `.env` ignored, credentials only through environment, compose refuses to start without them | [CE:SC] [CAF:B4.b] [ASVS:V14.1] [WSTG:OTG-CONFIG-004] [T10:A05] | HOOK (CR-07) · REQ | Met |
-| SR-CONF-04 | MUST | Containers run as non-root; base images pinned by version tag (never `latest`); no `privileged`, no host network | [CE:SC] [CAF:B4.b] [ASVS:V14.1] [T10:A05] | HOOK (CR-16) · REQ | Met (digest pinning: SHOULD, not done) |
-| SR-CONF-05 | MUST | Only the nginx edge is published, and only on `127.0.0.1`; database on an `internal` network; nothing listens that is not needed | [CE:FW] [CAF:B4.a] [ASVS:V14.1] [WSTG:OTG-CONFIG-001] [T10:A05] [STRIDE:I] | HOOK (CR-16) · REQ | Met |
+| SR-CONF-04 | MUST | Containers run as non-root; base images pinned by version tag (never `latest`); no `privileged`, no host network | [CE:SC] [CAF:B4.b] [ASVS:V14.1] [T10:A05] | HOOK (CR-16) · REQ | Met (digest pinning: SHOULD, done for Kali only). Accepted deviation: `guard` (nftables + Fail2ban, only `NET_ADMIN`) and the one-shot `edge-init` run as root inside their container |
+| SR-CONF-05 | MUST | Only the nginx edge is published, and only on `127.0.0.1`; database on an `internal` network; nothing listens that is not needed | [CE:FW] [CAF:B4.a] [ASVS:V14.1] [WSTG:OTG-CONFIG-001] [T10:A05] [STRIDE:I] | HOOK (CR-16) · REQ | Met (cyber profile: only the edge, 80 and 443) |
 | SR-CONF-06 | MUST | No unnecessary software or services in runtime images (no dev server, no test tools, no shell scripts that are not used) | [CE:SC] [CAF:B4.b] [WSTG:OTG-CONFIG-002] | REQ · MAN | Met |
-| SR-CONF-07 | MUST | **Linux firewall (nftables) on the edge**: inbound default-deny; only TCP **80** (redirect) and **443** (TLS) accepted; every other port dropped, including listeners that exist inside the edge | [CE:FW] [CAF:B4.a] [ASVS:V14.1] [WSTG:OTG-CONFIG-001] [T10:A05] [STRIDE:I] | REQ · ACC · ETH (EH-01) | Planned (cyber profile) |
+| SR-CONF-07 | MUST | **Linux firewall (nftables) on the edge**: inbound default-deny; only TCP **80** (redirect) and **443** (TLS) accepted; every other port dropped, including listeners that exist inside the edge | [CE:FW] [CAF:B4.a] [ASVS:V14.1] [WSTG:OTG-CONFIG-001] [T10:A05] [STRIDE:I] | REQ · ACC (`test_cy01_ac2_firewall_drops_everything_but_80_and_443`) · ETH (EH-01) | Met (cyber profile) |
 
 ### SR-DEP — Dependencies and updates
 
@@ -224,7 +224,8 @@ exception so the reviewer sees them (GATE 2). An exception without a reason is r
 | Acceptance | `test/acceptance/` | Does each backlog issue behave as agreed (one test per checkbox)? | mock (+ live where it exists) |
 | **Requirement** | `test/requirement_tests/` | Does the code, configuration and build respect this document (CR rules, headers, containers, versions, catalogue consistency)? | repository files + live build |
 | **Monkey** | `test/monkey_tests/` | Does the UI survive random clicks and random input without errors? (SR-FE-07) | mock + live |
-| **Ethic cyber** (planned) | `test/ethic_cyber_tests/` | Do the `SR-…` requirements hold against a human-led, authorised attack plan (EH-01…EH-17)? | live stack only, after the mock is validated and the BE issues land |
+| **Cyber** (marker `cyber`) | the folders above | Do the firewall, Fail2ban and ClamAV work as specified (story CY)? | cyber profile (`bash test/run-tests.sh cyber`) |
+| **Ethic cyber** | `test/ethic_cyber_tests/` (Kali container) | Do the `SR-…` requirements hold against a human-led, authorised attack plan (EH-01…EH-17)? `check-edge.sh` automates the read-only outside view (EH-01, EH-13) | cyber profile, from the `outside` network (`bash test/run-tests.sh ethic`) |
 
 ## 6. References (IEEE)
 

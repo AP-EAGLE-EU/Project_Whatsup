@@ -1,35 +1,28 @@
-# WhatsUp — tests (smoke, acceptance, requirement, monkey)
+# WhatsUp — tests (smoke, acceptance, requirement, monkey, cyber, ethical hacking)
 
-Four test layers, all run **inside Docker**, so nothing needs installing on Windows (no Python,
-no Node, no browser driver):
+All layers run **inside Docker**, so nothing needs installing on Windows (no Python, no Node, no
+browser driver):
 
 - **smoke/**: is the stack up and wired? (nginx, SPA, `/api` proxy, FastAPI, MySQL, headers, browser boot)
-- **acceptance/**: does each front issue of the group backlog behave as agreed?
-  - one file per GitHub issue, one test per acceptance checkbox: `test_fe02_ac4_…` = FE-02, 4th checkbox
-  - `test_fe02_login.py` to `test_fe07_reports_audit.py`: on the mock build (every screen)
-  - `test_acceptance_live.py`: on the real stack (today's back-office)
+- **acceptance/**: does each backlog issue behave as agreed? One test per acceptance checkbox:
+  `test_cy02_ac1_…` = story CY-02, 1st checkbox.
 - **requirement_tests/**: does the code respect `Project/03. Frameworks/cyber_requirements.md`?
   - the 20 coding rules (CR-01 to CR-20) over the whole repository, with the same engine as the hooks
-  - configuration: nginx headers, containers, published ports, secrets, exact versions
-  - the built app: no mock code in the live bundle, no inline script, no version banner
+  - configuration: nginx headers, containers, published ports, secrets, exact versions, the cyber profile
   - the requirement document itself: every requirement tagged, verified and with a status
-  - known gaps (FastAPI docs exposed, no TLS yet) are marked "expected to fail" and turn red the day they are fixed
-- **monkey_tests/**: does random use break the UI? A seeded "monkey" clicks and types at random
-  (accents, emoji, Arabic, 1500 characters, special characters) and fails on any JavaScript error or
-  blank screen. The same seed always replays the same walk.
-- **ethic_cyber_tests/** (planned): after the mock is validated, human-led checks that the `SR-…`
-  requirements hold against the authorised attack plan (`Project/04. Stories/Ethical-Hacking-scenario.md`).
+  - known gaps are marked "expected to fail" and turn red the day they are fixed
+- **monkey_tests/**: does random use break anything? Seeded and reproducible (same seed, same walk).
+- **cyber** (marker): the same layers for story CY — firewall, Fail2ban, ClamAV — on the cyber profile.
+- **ethic_cyber_tests/**: a Kali Linux container that looks at the edge from **outside** the
+  application (ports, TLS, headers). The attack scenarios themselves stay human-led
+  (`Project/04. Stories/Ethical-Hacking-scenario.md`).
 
-Stack used by the tests:
+Two stacks:
 
-- `frontend` on http://127.0.0.1:3000 (live: nginx, then FastAPI, then MySQL)
-- `frontend-mock` on http://127.0.0.1:3001 (same front, demo data in the browser)
-- `tests`: pytest + Playwright Chromium, on the internal Docker network
-
-The acceptance criteria come from the GitHub issues FE-02 to FE-07. The table in
-`Project/04. Stories/B7-front-end-screens.md` §4 lists them, with their code and test.
-These are **functional** tests. The security assessment (stories A2 to A6) stays a
-human-executed activity, following `Project/04. Stories/Ethical-Hacking-scenario.md`.
+| Stack | Started by | What runs |
+|---|---|---|
+| Development | `bash test/run-tests.sh` | Evan's `compose.yaml`: database, backend, front on http://127.0.0.1:3000 |
+| Cyber profile | `bash test/run-tests.sh cyber` | the same + `compose.cyber.yaml`: edge on **https://127.0.0.1** (80 and 443 only), guard (nftables firewall + Fail2ban), ClamAV |
 
 ---
 
@@ -44,7 +37,7 @@ human-executed activity, following `Project/04. Stories/Ethical-Hacking-scenario
    cd "/mnt/c/Users/USER05/Nextcloud/Shared/16.Ambroise/vscode/Project_Whatsup"
    ```
 
-3. Run everything:
+3. Run the development suites:
 
    ```bash
    bash test/run-tests.sh
@@ -52,47 +45,91 @@ human-executed activity, following `Project/04. Stories/Ethical-Hacking-scenario
 
    Or only one layer: `bash test/run-tests.sh smoke`, `acceptance`, `requirements` or `monkey`.
 
-   Longer monkey walk (optional): add `-e MONKEY_STEPS=200 -e MONKEY_SEEDS=1,2,3,4,5` to the
-   `docker compose … run` command shown in the PowerShell section below.
-
 You should see:
 
 - `== Starting the stack …`, then the containers become `Healthy`
-- one dot per test (an `x` marks a known gap), then a line like `169 passed, 2 xfailed in 149.13s`
+- one dot per test (an `x` marks a known gap), then a line like `133 passed, 2 xfailed`
 - `== Done. JUnit report: test/reports/junit.xml`
 
 The first run takes several minutes, because it downloads the Playwright image (about 2 GB).
 
-### From PowerShell: two commands
+### The cyber profile (story CY): firewall, Fail2ban, ClamAV
+
+```bash
+bash test/run-tests.sh cyber
+```
+
+What it does, in order:
+
+1. Starts the cyber profile (first time: builds the edge, the guard and the Kali-free test images).
+2. Loads Evan's demo accounts (`bob`, `bobadmin`, … password `password`, local data only).
+3. Runs `test/cyber-probe.sh`, which writes evidence to `test/reports/cyber/`
+   (live firewall rules, Fail2ban jail, a real ban and unban of a test address).
+4. Runs the tests marked `cyber`.
+
+You should see a line like `40 passed` and the evidence files in `test/reports/cyber/`.
+
+Open the app in the browser at **https://127.0.0.1** (not `localhost`). The browser warns about
+the certificate: it is the coursework's own local CA (`SR-COMM-01`). Its fingerprint is printed
+by `docker compose -f compose.yaml -f compose.cyber.yaml logs edge-init`.
+
+> **If you type 10 wrong passwords in your browser, Fail2ban bans you for 10 minutes.** That is the
+> feature working. To lift the ban at once:
+> `docker compose -f compose.yaml -f compose.cyber.yaml exec guard fail2ban-client unban --all`
+
+### The Kali container: the edge seen from outside
+
+```bash
+bash test/run-tests.sh ethic
+```
+
+It starts the cyber profile, then runs `test/ethic_cyber_tests/check-edge.sh` in Kali. Kali is
+only on the `outside` network: the edge is the one service of the stack it can reach.
+
+You should see:
+
+- `80/tcp open` and `443/tcp open`; every other port `filtered` (the firewall drops them)
+- `TLSv1.2 enabled` and `TLSv1.3 enabled`; SSLv2, SSLv3, TLSv1.0 and TLSv1.1 `disabled`
+- `HTTP/1.1 301` with `Location: https://edge/`, then `HTTP/2 200` with HSTS, CSP and the other headers
+- the evidence folder `test/reports/ethic/<date-time>/` (keep it for the assessment report)
+
+For the human-led scenarios (EH-01 to EH-17), open a Kali shell on the same network:
+
+```bash
+docker compose -f compose.yaml -f compose.cyber.yaml -f test/compose.test.yaml -f test/compose.cyber.test.yaml --profile kali run --rm kali
+```
+
+Before using any tool, read the rules of engagement in
+`Project/04. Stories/Ethical-Hacking-scenario.md` §1. The only authorised target is your own local
+stack (`edge`). Humans run the scenarios and capture the evidence.
+
+### From PowerShell: two commands (development stack)
 
 ```powershell
 cd "C:\Users\USER05\Nextcloud\Shared\16.Ambroise\vscode\Project_Whatsup"
-docker compose -f compose.yaml -f test/compose.test.yaml --profile test up --build --detach --wait frontend frontend-mock
-docker compose -f compose.yaml -f test/compose.test.yaml --profile test run --rm --build tests
+docker compose -f compose.yaml -f test/compose.test.yaml --profile test up --build --detach --wait frontend
+docker compose -f compose.yaml -f test/compose.test.yaml --profile test run --rm --build tests python -m pytest -m "not cyber"
 ```
 
 If `.env` does not exist yet, copy it first: `copy .env.example .env`.
 
-### Click through the mock demo
-
-After a run, the mock front stays up on **http://127.0.0.1:3001**.
-
-- Users: `alice`, `bob`, `grace`, `itadmin` (Acme Legal) and `mallory` (Globex Finance)
-- Password for all: `demo-password-2026`
-- These accounts are fictional and exist **only** in the mock build.
-- To see live chat, open **two tabs**: sign in as `alice` in one and `bob` in the other, then
-  open `#general` in both. The tabs share the demo data; each tab keeps its own session.
-- To reset the demo data, open the browser developer tools (F12), then **Application**, then
-  **Local storage**, then delete `whatsup-mock-data-v2`.
-
 ### Stop everything
 
+Development stack:
+
 ```bash
-npm run stop
+docker compose -f compose.yaml -f test/compose.test.yaml down
 ```
 
-Without Node on the PC, use: `docker compose -f compose.yaml -f test/compose.test.yaml --profile test down`.
-Database data is kept in the `mysql_data` volume.
+Cyber profile:
+
+```bash
+docker compose -f compose.yaml -f compose.cyber.yaml -f test/compose.test.yaml -f test/compose.cyber.test.yaml down
+```
+
+Database data is kept in the `mysql_data` volume. If the database was created by an older version
+of the project (tables missing, HTTP 503 everywhere), add `-v` to the `down` command once: it
+deletes the local volumes and the next start recreates them from `infrastructure/database/init/`.
 
 ---
 
@@ -117,10 +154,14 @@ Do this once. Each step is one action.
 
 You should see two blocks: **Client** and **Server**. If you see `command not found`, repeat 2.2.
 
-### 2.3 Let WSL reach http://127.0.0.1:3000 (only needed for tools run directly in WSL)
+### 2.3 Memory (16 GB PC)
 
-The test runner does not need this, because it runs inside Docker. It is only needed when you
-open the app from a WSL tool such as `curl`.
+Docker Desktop gets half of the PC's memory by default (8 GB here). The cyber profile with the
+tests needs about 3 to 5 GB at its peak (ClamAV alone 1.2 to 1.6 GB). Nothing to change.
+
+### 2.4 Let WSL reach the app (only needed for tools run directly in WSL)
+
+The test runner and the Kali container do not need this, because they run inside Docker.
 
 1. In Windows, open Notepad.
 2. Paste:
@@ -134,25 +175,7 @@ open the app from a WSL tool such as `curl`.
 4. In PowerShell, run `wsl --shutdown`.
 5. Open Ubuntu again and run `curl -s http://127.0.0.1:3000/healthz`.
 
-You should see: `ok` (the stack must be running).
-
-### 2.4 Optional: Kali Linux in WSL
-
-There is enough space: 1.7 TB is free on C: (checked 2026-11-15). Kali in WSL takes about 2 GB.
-The command-line tool set, if you add it, takes about 10 GB more.
-
-1. In PowerShell, run `wsl --install -d kali-linux`.
-2. When Kali opens, choose a UNIX username and password. This password is local to Kali.
-3. In Kali, run `sudo apt update && sudo apt full-upgrade -y`.
-4. Optional, the command-line tool set: `sudo apt install -y kali-linux-headless`.
-5. Give Kali access to Docker: repeat step 2.2 and turn on **kali-linux**.
-6. Check it with `wsl -l -v` in PowerShell.
-
-You should see: `Ubuntu`, `docker-desktop` and `kali-linux`, all with VERSION `2`.
-
-Before using any security tool, read the rules of engagement in
-`Project/04. Stories/Ethical-Hacking-scenario.md` §1. The only authorised target is your own
-local WhatsUp stack (`127.0.0.1:3000`). Humans run the tests and capture the evidence.
+You should see: `ok` (the development stack must be running).
 
 ---
 
@@ -160,22 +183,24 @@ local WhatsUp stack (`127.0.0.1:3000`). Humans run the tests and capture the evi
 
 | Test file | Checks | Story / SR |
 |---|---|---|
-| `smoke/test_smoke_stack.py` | healthz, index, SPA deep link, JS bundle, `/api/health`, DB greeting, baseline headers, browser boot | B0, B7 · SR-CONF-01 (regression guard) |
-| `smoke/test_smoke_mock.py` | mock front served, "Mock mode" badge, demo-account notice | B7 · SR-FE-06 |
-| `acceptance/test_acceptance_live.py` | Status + greeting, FE-02 AC3 and AC5 on the live stack (AC5 adapts when BE-03 lands) | FE-02 #7 · BE-01 #2 |
-| `acceptance/test_fe02_login.py` | AC1 to AC4: validation and errors, sign-in, sign-out, session expiry | FE-02 #7 · SR-AUTH-03, SR-AUTH-05 |
-| `acceptance/test_fe03_conversations.py` | AC1 to AC5: list (own organisation only), history, send, direct message, plain-text markup, empty and error states, desktop and mobile layout | FE-03 #10 · SR-AC-02/03, SR-VAL-02 |
-| `acceptance/test_fe04_realtime.py` | AC1 to AC4: two tabs chat live, reload, reconnect catch-up, duplicates shown once | FE-04 #12 · SR-WS-03 |
-| `acceptance/test_fe05_attachments.py` | AC1 to AC4: allowed types, size feedback, confidential flag, download link, progress | FE-05 #14 · SR-FILE-01 |
-| `acceptance/test_fe06_groups_admin.py` | AC1 to AC5: manager adds and removes members, admin users and audit, hidden controls, refusal, empty, error and success states | FE-06 #16 · SR-AC-02/04 |
-| `acceptance/test_fe07_reports_audit.py` | AC1 to AC4: report with confirmation, admin reports list, privileged views refused, manipulated routes | FE-07 #18 · SR-AC-03/04, SR-LOG-01 |
-| `acceptance/test_b7_profile.py` | display name, avatar rules (no backlog issue yet) | B7 · SR-FILE-01 |
+| `smoke/test_smoke_stack.py` | healthz, index, SPA deep link, JS bundle, `/api/health`, baseline headers, browser boot | B0 · SR-CONF-01 (regression guard) |
+| `smoke/test_smoke_cyber.py` | HTTP→HTTPS, app over TLS, `/api/health` through the edge, clamd PING, services healthy | CY · SR-COMM-01, SR-FILE-05 |
+| `acceptance/test_acceptance_live.py` | live auth endpoints answer and require a session | FE-02 |
+| `acceptance/test_fe02_login.py` | live login form, generic error, expired-session notice | FE-02 · SR-AUTH-03 |
+| `acceptance/test_cy01_firewall.py` | AC1 to AC5: only 80/443 published, nftables default-deny, internal port dropped, TLS + HSTS, docs blocked | CY-01 · SR-CONF-07, SR-COMM-01…03, SR-AC-05 |
+| `acceptance/test_cy02_antivirus.py` | AC1 to AC3: EICAR refused, clean file accepted, detection audited | CY-02 · SR-FILE-05, SR-LOG-01 |
+| `acceptance/test_cy03_fail2ban.py` | AC1 to AC4: jail limits, filter, banned address blocked, other address fine, unban | CY-03 · SR-AUTH-08 |
 | `requirement_tests/test_req_coding_rules.py` | CR-01 to CR-20 hold in every in-scope file; known gaps still open; every `cyber-allow` justified; the hook really blocks | §4 of cyber_requirements.md |
-| `requirement_tests/test_req_config.py` | CSP and headers, `server_tokens off`, `.env` ignored, non-root containers, pinned images, loopback-only ports, internal database network, exact versions, supported runtimes, password minimum 12 | SR-CONF-01 to 06 · SR-DEP-01/03 · SR-AUTH-01 · gaps SR-AC-05, SR-COMM-01 |
-| `requirement_tests/test_req_build.py` | live bundle without mock code, no inline script, headers served, no version banner, safe 404, 12-character rule in the UI | SR-FE-02/06 · SR-CONF-01/02 · SR-ERR-01 · SR-AUTH-01 |
-| `requirement_tests/test_req_catalogue.py` | every requirement has level, tags, verification and status; tags use real identifiers (CE controls, CAF outcomes, OTG test IDs); CR list = hook engine | the document itself |
-| `monkey_tests/test_monkey_ui.py` | 3 seeded random walks on the mock (60 actions each) + 1 on the live stack | SR-FE-07 · SR-ERR-01 · SR-VAL-01 |
+| `requirement_tests/test_req_config.py` | CSP and headers, `server_tokens off`, `.env` ignored, non-root containers, pinned images, loopback-only ports, internal database network, exact versions, supported runtimes, password minimum 12 | SR-CONF-01 to 06 · SR-DEP-01/03 · SR-AUTH-01 |
+| `requirement_tests/test_req_cyber.py` | the cyber profile's files: firewall ruleset, jail and filter, edge TLS/HSTS/headers/docs, ClamAV wiring, scan before write, pinned images | CY · SR-CONF-07, SR-AUTH-08, SR-FILE-05, SR-COMM-01…03 |
+| `requirement_tests/test_req_build.py` | live bundle without mock code, no inline script, headers served, no version banner, safe 404 | SR-FE-02/06 · SR-CONF-01/02 · SR-ERR-01 |
+| `requirement_tests/test_req_catalogue.py` | every requirement has level, tags, verification and status; tags use real identifiers; CR list = hook engine | the document itself |
+| `monkey_tests/test_monkey_ui.py` | 3 seeded random walks on the live UI (60 actions each, some signed in) | SR-FE-07 · SR-ERR-01 · SR-VAL-01 |
+| `monkey_tests/test_monkey_cyber.py` | random uploads never break the scanner; random requests never break the edge or open the firewall | CY · SR-FILE-05, SR-CONF-07 |
+| `../src/backend/tests/test_malware_scan.py` | scanner client: clean, infected (audited), avatar, unreachable → 503, required but unset → 503, off when not configured | CY-02 AC4 · SR-FILE-05 |
+| `ethic_cyber_tests/check-edge.sh` (Kali) | outside view: open ports, TLS protocols, redirect, headers, certificate | EH-01, EH-13 |
 
-Run outside Docker (advanced): `pip install -r test/requirements.txt`, then
-`playwright install chromium`, then `cd test && pytest`. The defaults target 127.0.0.1:3000
-and 127.0.0.1:3001.
+Archived (not collected): `archive/mock/` holds the tests of the former mock front-end.
+
+Backend unit tests: `docker build --target test -t whatsup-backend-test src/backend` then
+`docker run --rm whatsup-backend-test`.

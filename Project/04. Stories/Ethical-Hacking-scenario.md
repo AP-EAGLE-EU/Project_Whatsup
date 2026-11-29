@@ -38,6 +38,18 @@ WSTG v4.2 category [2], labelled per OWASP Top 10:2021 [3], findings scored with
   in `../01. Way_of_working/Way_of_Working.md`).
 - **Attacker workstation:** browser + devtools, `curl`, Burp Suite Community as proxy,
   `openssl s_client`/`sslscan` for TLS, `nmap -sV localhost` for surface mapping.
+- **Since 2026-11-29 (story CY, personal repo):** the application is Evan's (group branch
+  `login_branch`) started with the **cyber profile** (`compose.cyber.yaml`): edge on
+  `https://127.0.0.1` (only ports 80 and 443, nftables firewall, Fail2ban, ClamAV).
+  The **Kali container** (`test/ethic_cyber_tests/`) joins only the `outside` network, so its
+  one reachable target is the edge (`edge`). `bash test/run-tests.sh ethic` runs the read-only
+  outside view for EH-01 and EH-13 (ports, TLS protocols, redirect, headers, certificate) into
+  `test/reports/ethic/<date-time>/`; an interactive Kali shell serves the other scenarios
+  (command in `test/README.md`). The executor runs it and keeps the folder as evidence.
+- **EH-03 expected result with the cyber profile:** the backend throttles after 5 attempts per
+  minute (429) and **Fail2ban bans the address after 10 refused logins in 5 minutes**
+  (SR-AUTH-08): further connections to 80/443 fail for 10 minutes. Stay within the 20-attempt
+  bound; lift the ban with `docker compose -f compose.yaml -f compose.cyber.yaml exec guard fail2ban-client unban --all`.
 - **EH-01 baseline capture (do once, keep forever):** port/scan summary, full response
   headers per route, `robots.txt`, technology fingerprint, reachability of `/api/docs` and
   `/api/openapi.json`, TLS certificate details. This is the "before" state every finding
