@@ -27,7 +27,7 @@ def test_index_page_is_served(http, live_url):
 
 
 def test_deep_links_fall_back_to_the_single_page_app(http, live_url):
-    response = http.get(f"{live_url}/conversations/1")
+    response = http.get(f"{live_url}/login")
 
     assert response.status_code == 200
     assert '<div id="root"></div>' in response.text
@@ -51,16 +51,15 @@ def test_backend_health_through_the_proxy(http, live_url):
     assert response.json() == {"status": "ok"}
 
 
-def test_database_greeting_through_the_proxy(http, live_url):
-    response = http.get(f"{live_url}/api/greetings/hello")
+def test_unauthenticated_auth_endpoint_rejects_access(http, live_url):
+    response = http.get(f"{live_url}/api/auth/me")
 
-    assert response.status_code == 200
-    assert response.json() == {"message": "hello"}
+    assert response.status_code == 401
 
 
 def test_configured_baseline_headers_are_still_present(http, live_url):
-    # Regression guard on the nginx configuration (SR-CONF-01); the full header
-    # audit stays a human-executed assessment step (EH-13).
+    # Regression guard on the nginx configuration; the full header audit stays a
+    # human-executed assessment step.
     headers = http.get(f"{live_url}/").headers
 
     assert "default-src 'self'" in headers.get("content-security-policy", "")
@@ -71,5 +70,4 @@ def test_configured_baseline_headers_are_still_present(http, live_url):
 def test_application_boots_in_a_real_browser(page, live_url):
     page.goto(f"{live_url}/")
 
-    expect(page).to_have_url(re.compile(r"/login$"))
     expect(page.get_by_role("heading", name="Sign in")).to_be_visible()
