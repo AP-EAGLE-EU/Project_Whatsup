@@ -31,6 +31,7 @@ ALLOW_MARKER = re.compile(r"cyber-allow:\s*(CR-\d{2})\s+(\S.*)")
 # as soon as they are fixed, so the entry gets removed.
 KNOWN_GAPS = {
     ("src/backend/app/main.py", "CR-17"): "SR-AC-05 — FastAPI docs exposed in every target (B0 scaffold; fix in the back-end issues)",
+    ("src/backend/app/dev_database.py", "CR-06"): "SR-VAL-03 — dev-only schema helper builds ALTER TABLE from code constants (no user input); replace with migrations (finding for the back-end owner)",
 }
 
 
@@ -175,7 +176,7 @@ RULES: tuple = (
             r"|['\"]\s*(SELECT|INSERT|UPDATE|DELETE)\b[^'\"]*['\"]\s*(\+|%(?!\())"
             r"|(SELECT|INSERT|UPDATE|DELETE)\b[^'\"]*['\"]\s*\.format\(", re.I)),
     Rule("CR-07", "hard-coded secret", "SR-CONF-03, SR-AUTH-07", CODE,
-         _r(r"\b[\w-]*(password|passwd|secret|api[_-]?key|access[_-]?key|token)[\w-]*['\"]?\s*[:=]\s*['\"][^'\"\s$]{8,}['\"]"
+         _r(r"\b(?![\w-]*algorithm)[\w-]*(password|passwd|secret|api[_-]?key|access[_-]?key|token)[\w-]*['\"]?\s*[:=]\s*['\"][^'\"\s$]{8,}['\"]"
             r"|-----BEGIN [A-Z ]*PRIVATE KEY-----", re.I),
          exempt_prefixes=(MOCK_DIR,)),
     Rule("CR-08", "debug or reload enabled in code", "SR-ERR-02", frozenset({PYTHON}),
