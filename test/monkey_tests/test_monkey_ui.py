@@ -16,13 +16,13 @@ import pytest
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page
 
-from conftest import DEMO_PASSWORD
+from conftest import DEMO_PASSWORD, DEMO_USERS
 
 pytestmark = pytest.mark.monkey
 
 STEPS = int(os.environ.get("MONKEY_STEPS", "60"))
 SEEDS = [int(seed) for seed in os.environ.get("MONKEY_SEEDS", "11,22,33").split(",")]
-USERS = ["alice", "bob", "grace", "itadmin", "mallory"]
+USERS = DEMO_USERS
 TEXTS = [
     "",
     " ",
@@ -123,10 +123,6 @@ def run_monkey(page: Page, start_url: str, seed: int, steps: int) -> None:
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_monkey_mock_ui_never_breaks(page, mock_url, seed):
-    run_monkey(page, f"{mock_url}/login", seed, STEPS)
-
-
-def test_monkey_live_ui_never_breaks(page, live_url):
-    # Today's back-office only serves Status and Sign in; the walk still must not break the UI.
-    run_monkey(page, f"{live_url}/status", SEEDS[0], max(20, STEPS // 3))
+def test_monkey_live_ui_never_breaks(page, live_url, seed):
+    # Starts signed out; about 60% of the walks sign in with a seeded demo account first.
+    run_monkey(page, f"{live_url}/login", seed, STEPS)
