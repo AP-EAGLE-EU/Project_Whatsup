@@ -41,3 +41,19 @@ services:
     volumes:
       - edge_tls:/tls:ro
     entrypoint: [curl, --silent, --output, /dev/null, --write-out, "%{http_code}", --connect-timeout, "3", --max-time, "6", --cacert, /tls/ca.crt, "https://edge/"]
+
+  # Kali Linux tool box (profile "kali"): ethical-hacking checks from OUTSIDE the application.
+  # Only on the outside network: the edge is the one service it can reach in the stack.
+  #   bash test/run-tests.sh ethic          -> automated outside view (check-edge.sh)
+  #   … --profile kali run --rm kali        -> interactive Kali shell for the human-led EH plan
+  kali:
+    profiles: [kali]
+    build:
+      context: ./test/ethic_cyber_tests
+    networks:
+      - outside
+    volumes:
+      - edge_tls:/tls:ro
+      - ./test/reports/ethic:/evidence
+    stdin_open: true
+    tty: true
