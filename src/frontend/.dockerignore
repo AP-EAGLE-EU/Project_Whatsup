@@ -4,3 +4,8 @@ node_modules/
 dist/
 .env*
 .git/
+
+# Ebook files are never part of the build
+**/*.epub
+**/*.mobi
+**/*.azw3
