@@ -1,13 +1,19 @@
 # Story CY — Cyber hardening of the deployment (firewall, Fail2ban, ClamAV)
 
-- **Owner:** Ambroise (cyber referent) · **Date:** 2026-11-29 · Drafted with Claude Code (see `AI_USE.md`)
-- **Status:** Implemented, all tests green on 2026-11-29 — waiting for human review (GATE 2) and the human-executed EH-01, EH-03, EH-13 runs
-- **Branch:** `feat/cyber-hardening` (personal repo; proposal for the group afterwards)
-- **Requirements:** SR-CONF-07 (firewall), SR-AUTH-08 (Fail2ban), SR-FILE-05 (ClamAV), SR-COMM-01…03 (TLS at the edge), SR-AC-05 (framework docs not reachable) — see `../03. Frameworks/cyber_requirements.md`
+- **Owner:** Ambroise (cyber referent) · **Date:** 29/11/2026 · **Updated:** 03/12/2026 · Drafted with Claude Code (see `AI_USE.md`)
+- **Status:** Implemented, all development tests green on 29/11/2026. Still to do: human review of the diff (GATE 2), the
+  human-run EH-01, EH-03 and EH-13, and the weak points found by the 03/12/2026 audit (see "Known limitations").
+- **Process note:** GATE 1 was not held before the work started (tests were written first instead, `b6fe18d`). Recorded
+  in the decision log of `../01. Way_of_working/Way_of_Working.md`.
+- **Branch:** `feat/cyber-hardening` (personal repo). It will reach the group as a separate pull request built from the
+  group branch `login_branch`, never as this branch (the personal history must not go into the group repo).
+- **Builds on:** the retro stories B1a–B4a (Evan's application as built) · **Requirements:** SR-CONF-07 (firewall),
+  SR-AUTH-08 (Fail2ban), SR-FILE-05 (ClamAV), SR-COMM-01…03 (TLS at the edge), SR-AC-05 (framework docs not reachable)
+  — see `../03. Frameworks/cyber_requirements.md`
 
 ## Why
 
-Evan's application (merged from the group branch `login_branch`) already has strong application
+Evan's application (merged from the group branch `login_branch`, see B1a–B4a) already has strong application
 controls: hashed passwords, CSRF tokens, a per-address login throttle, upload type checks and an
 audit log. What was missing sits **around** the application, in the deployment:
 
@@ -35,6 +41,7 @@ audit log. What was missing sits **around** the application, in the deployment:
 
 Started with the **cyber profile**: `docker compose -f compose.yaml -f compose.cyber.yaml up`.
 Evan's `compose.yaml` stays unchanged, so the group can adopt the overlay as one pull request.
+The proposed assessed build is this profile with the demo seed run once and phpMyAdmin off (decision D4, pending).
 
 ## Acceptance criteria (one test per checkbox)
 
@@ -74,9 +81,10 @@ The automated tests prove the **mechanism** (filter, ban action, firewall). The 
 | Monkey | `test/monkey_tests/test_monkey_cyber.py` | Random uploads and random requests never break the edge or the scanner |
 | Backend unit | `src/backend/tests/test_malware_scan.py` | Scanner client: clean, infected, unreachable |
 
-Run: `bash test/run-tests.sh cyber`.
+Run: `bash test/run-tests.sh cyber`. The backend unit tests are not part of any `run-tests.sh` mode: run them
+from `src/backend` (`docs/development/README.md`).
 
-## Results (2026-11-29, development run — not assessment evidence)
+## Results (29/11/2026, development run — not assessment evidence)
 
 | Check | Result |
 |---|---|
@@ -88,15 +96,25 @@ Run: `bash test/run-tests.sh cyber`.
 | Kali outside view (dry run) | 80 and 443 open, 65 533 ports filtered; TLS 1.2 and 1.3 only; 301 to HTTPS; HSTS + CSP |
 | Memory with the cyber profile | about 1.5 GB (ClamAV 0.95 GB, MySQL 0.44 GB, others under 0.07 GB each) |
 
-The assessment evidence (EH-01, EH-03, EH-13) is captured by a team member who runs the
-commands, as `AI_USE.md` requires.
+These runs were made by the AI assistant during development. The assessment evidence (EH-01, EH-03, EH-13) is
+captured by a team member who runs the commands, as `AI_USE.md` requires, and is kept in the team's private
+evidence place, not in the public repository.
+
+## Known limitations (audit of 03/12/2026)
+
+The pre-merge audit found weak points in this story's own work: how the firewall behaves when containers restart,
+how some login requests are counted, how the scan affects the API while it runs, and how the run modes share one
+Compose project. They are listed, with their fixes, in the **private** audit (section 3.2). Each one is either fixed
+before the group pull request or stated as a limitation in Artefact 3. They are not described here because the
+repository is public (brief: no disclosure before marking).
 
 ## Findings for the group (not changed here)
 
 - `infrastructure/database/dev/sample-attachment.txt` was missing from `login_branch`, so
-  `dev-seed` failed; restored here with the exact text that `seed.sql` expects.
-- `src/backend/app/dev_database.py` builds `ALTER TABLE` statements with f-strings (CR-06, known gap):
-  names come from code, but migrations would be safer.
+  `dev-seed` failed; restored here with the exact text that `seed.sql` expects (`d20ad3c`, see B4a).
+- `src/backend/app/dev_database.py` builds an `ALTER TABLE` statement with an f-string (CR-06, known gap):
+  names come from code, but migrations would be safer (B4a).
 - The backend still serves `/api/docs` and `/api/openapi.json` (SR-AC-05); the edge blocks them.
 - `test/acceptance/test_fe02_login.py` no longer finds the "Password" field since the login screen
-  was rewritten on 2026-11-27 (FE-02 test to update).
+  was rewritten on 27/11/2026 (FE-02 test to update, B1a AC11).
+- `docs/application/README.md` says uploads are not scanned; true without the cyber profile, false with it (B2b).

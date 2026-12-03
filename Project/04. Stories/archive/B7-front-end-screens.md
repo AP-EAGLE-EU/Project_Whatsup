@@ -1,3 +1,5 @@
+> Archived 29/11/2026 — superseded by the group front-end (login_branch). Kept unchanged below for the record; relative links were written for the parent folder `04. Stories/`.
+
 # B7 — Front-end screens and back-office integration (contract-first + mock)
 
 | Field | Value |
