@@ -19,10 +19,10 @@ and the personal/project documentation.
 | `test/` | Smoke · acceptance · requirement · monkey tests (Docker) — `bash test/run-tests.sh`; cyber profile — `bash test/run-tests.sh cyber`; Kali outside view — `bash test/run-tests.sh ethic` |
 | `AI_USE.md` | AI use log — one row per session |
 | `Project/00. Brief/` | `Coursework_Brief.pdf` |
-| `Project/01. Way_of_working/` | `Way_of_Working.md` (method + story list) · `Weekly_W0x.md` |
-| `Project/02. Design/` | `blueprint.md` (design, overview, scoping, architecture, API contract, design system) |
+| `Project/01. Way_of_working/` | `Way_of_Working.md` (method + story list) · `Weekly_W01.md`, `Weekly_W02.md`, `Weekly_W03-W06.md` |
+| `Project/02. Design/` | `blueprint.md` v2.0 as built (architecture, 36 routes, data model, run modes, assessed build) · `archive/` |
 | `Project/03. Frameworks/` | `cyber_requirements.md` (single security requirement source, tagged CE · CAF · WSTG · ASVS · T10) · framework PDFs · `archive/` |
-| `Project/04. Stories/` | Story files (B0 retro, B7 front, CY cyber hardening) · `Ethical-Hacking-scenario.md` · `GitHub-issue-comments-FE.md` |
+| `Project/04. Stories/` | Story files (B0 and B1a-B4a retro stories of the as-built app, CY cyber hardening; B7 in `archive/`) · `Ethical-Hacking-scenario.md` · `GitHub-issue-comments-FE.md` |
 | `Project/05. Deliverables/` | Four graded artefacts: Scoping (15) · Threat Model (35) · Security Assessment Report (35) · Reflection (15) |
 
 70% of the marks sit on security analysis — the framework and stories feed artefacts 2 and 3.
