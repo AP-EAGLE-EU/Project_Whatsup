@@ -56,6 +56,17 @@ ban the address for 10 minutes; uploads are scanned by ClamAV.
 (cyber profile), `bash test/run-tests.sh ethic` (Kali, outside view). See
 [test/README.md](test/README.md), including the Windows 11 + Docker Desktop + WSL set-up.
 
+## Documentation
+
+- [Development and testing](docs/development/README.md)
+- [Database and sample data](docs/database/README.md)
+- [Demo accounts and sign-in details](docs/demo-accounts/README.md)
+- [Application features and permissions](docs/application/README.md)
+- [Deployment guidance](docs/deployment/README.md)
+- [Security verification plan](docs/security-verification.md)
+- [Project overview](docs/overview.md)
+- [Project development plan](docs/project-development-plan.md)
+
 ## Method
 
 `Project/01. Way_of_working/Way_of_Working.md` holds the method and the story list.

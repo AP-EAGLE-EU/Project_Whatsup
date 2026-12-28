@@ -1,9 +1,7 @@
-import re
-from typing import Literal
-
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-RoleValue = Literal["employee", "group_manager", "org_admin"]
+from app.identity import AccountEmail
+from app.roles import RoleValue
 
 
 class ManagedUserView(BaseModel):
@@ -11,9 +9,11 @@ class ManagedUserView(BaseModel):
 
     id: int
     username: str
+    email: str | None
     display_name: str
     role: RoleValue
     is_active: bool
+    is_invited: bool
 
 
 class ManagedUserList(BaseModel):
@@ -21,18 +21,11 @@ class ManagedUserList(BaseModel):
 
 
 class CreateUserRequest(BaseModel):
-    username: str = Field(min_length=1, max_length=32)
-    display_name: str = Field(min_length=1, max_length=100)
-    password: str = Field(min_length=12, max_length=128)
-    role: RoleValue = "employee"
+    model_config = ConfigDict(extra="forbid")
 
-    @field_validator("username")
-    @classmethod
-    def check_username(cls, value: str) -> str:
-        normalized = value.strip().casefold()
-        if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,31}", normalized):
-            raise ValueError("Username must use letters, numbers, dots, underscores or hyphens.")
-        return normalized
+    email: AccountEmail
+    display_name: str = Field(min_length=1, max_length=100)
+    role: RoleValue = "employee"
 
     @field_validator("display_name")
     @classmethod
@@ -46,21 +39,42 @@ class CreateUserRequest(BaseModel):
 class UpdateUserRequest(BaseModel):
     role: RoleValue | None = None
     is_active: bool | None = None
+    email: AccountEmail | None = None
 
     @model_validator(mode="after")
     def require_a_change(self):
-        if self.role is None and self.is_active is None:
-            raise ValueError("Provide a role or account status change.")
+        if self.role is None and self.is_active is None and self.email is None:
+            raise ValueError("Provide an email, role or account status change.")
         return self
 
 
+class EmployeeRecoveryRequest(BaseModel):
+    verification_reference: str = Field(min_length=1, max_length=100)
+
+    @field_validator("verification_reference")
+    @classmethod
+    def check_reference(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("An identity verification reference is required.")
+        return value.strip()
+
+
 class OrganisationUpdateRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    require_confidential_attachments: bool | None = None
 
     @field_validator("name")
     @classmethod
-    def check_name(cls, value: str) -> str:
+    def check_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         stripped = value.strip()
         if not stripped:
             raise ValueError("Organisation name must not be blank.")
         return stripped
+
+    @model_validator(mode="after")
+    def require_a_change(self):
+        if self.name is None and self.require_confidential_attachments is None:
+            raise ValueError("Provide an organisation name or attachment policy.")
+        return self

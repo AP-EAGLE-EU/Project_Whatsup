@@ -5,22 +5,28 @@ import type {
   ChatGroup,
   ChatMessage,
   Contact,
+  ExternalMessage,
+  ExternalPolicy,
+  ExternalReport,
+  ExternalThread,
   GroupMember,
+  GroupMembershipRequest,
   ManagedUser,
   MessageAttachment,
   MessageReport,
   Organisation,
-  OrganisationProfile,
   Page,
   ReportableMessage,
   Role,
   User,
+  WsChatEvent,
 } from '../types/api';
 import {
   isRecord,
   isSafeRelativeUrl,
   readArray,
   readBoolean,
+  readNullableNumber,
   readNullableString,
   readNumber,
   readRecord,
@@ -35,6 +41,66 @@ function asRecord(value: unknown): JsonRecord {
   return value;
 }
 
+export function parseExternalThread(value: unknown): ExternalThread {
+  const record = asRecord(value);
+  const status = readString(record, 'status');
+  if (status !== 'pending' && status !== 'accepted' && status !== 'declined'
+    && status !== 'cancelled' && status !== 'revoked' && status !== 'blocked') throw new TypeError('Invalid request status.');
+  return {
+    id: readNumber(record, 'id'), contact: readString(record, 'contact'),
+    address: readNullableString(record, 'address'), status, incoming: readBoolean(record, 'incoming'),
+    organisation: readNullableString(record, 'organisation'),
+    introduction: readNullableString(record, 'introduction'),
+    last_message: readNullableString(record, 'last_message'),
+    last_message_at: readNullableString(record, 'last_message_at'),
+    last_message_id: readNullableNumber(record, 'last_message_id'),
+    last_received_message_id: readNullableNumber(record, 'last_received_message_id'),
+  };
+}
+
+export function parseExternalPolicy(value: unknown): ExternalPolicy {
+  const record = asRecord(value);
+  const mode = readString(record, 'mode');
+  if (mode !== 'disabled' && mode !== 'trusted' && mode !== 'registered') throw new TypeError('Invalid external policy.');
+  const domains = (key: string) => readArray(record, key).map((domain) => {
+    if (typeof domain !== 'string') throw new TypeError('Invalid external domain.');
+    return domain;
+  });
+  return { mode, trusted_domains: domains('trusted_domains'), registered_domains: domains('registered_domains') };
+}
+
+export function parseExternalInbox(value: unknown) {
+  const record = asRecord(value);
+  return { domain: readNullableString(record, 'domain'), threads: readArray(record, 'threads').map(parseExternalThread) };
+}
+
+export function parseExternalMessage(value: unknown): ExternalMessage {
+  const record = asRecord(value);
+  return {
+    id: readNumber(record, 'id'), body: readString(record, 'body'),
+    created_at: readString(record, 'created_at'), is_mine: readBoolean(record, 'is_mine'),
+  };
+}
+
+export function parseExternalReport(value: unknown): ExternalReport {
+  const record = asRecord(value);
+  const kind = readString(record, 'kind');
+  if (kind !== 'request' && kind !== 'message') throw new TypeError('Invalid external report kind.');
+  return {
+    id: readNumber(record, 'id'), kind, sender: readString(record, 'sender'), reporter: readString(record, 'reporter'),
+    domain: readNullableString(record, 'domain'), reason: readString(record, 'reason'),
+    body: readNullableString(record, 'body'), blocked: readBoolean(record, 'blocked'),
+    user_blocked: readBoolean(record, 'user_blocked'),
+  };
+}
+
+export function parseExternalList<T>(parse: (item: unknown) => T) {
+  return (value: unknown): T[] => {
+    if (!Array.isArray(value)) throw new TypeError('Expected a list.');
+    return value.map(parse);
+  };
+}
+
 function isRole(value: string): value is Role {
   return (ROLES as readonly string[]).includes(value);
 }
@@ -47,7 +113,12 @@ function sameOriginUrl(record: JsonRecord, key: string): string | null {
 
 export function parseOrganisation(value: unknown): Organisation {
   const record = asRecord(value);
-  return { id: readNumber(record, 'id'), name: readString(record, 'name') };
+  return {
+    id: readNumber(record, 'id'),
+    name: readString(record, 'name'),
+    require_confidential_attachments: record.require_confidential_attachments === undefined
+      ? false : readBoolean(record, 'require_confidential_attachments'),
+  };
 }
 
 export function parseUser(value: unknown): User {
@@ -59,10 +130,12 @@ export function parseUser(value: unknown): User {
   return {
     id: readNumber(record, 'id'),
     username: readString(record, 'username'),
+    email: readNullableString(record, 'email'),
     display_name: readString(record, 'display_name'),
     role,
     organisation: parseOrganisation(readRecord(record, 'organisation')),
     avatar_url: sameOriginUrl(record, 'avatar_url'),
+    mfa_setup_required: readBoolean(record, 'mfa_setup_required'),
   };
 }
 
@@ -84,7 +157,24 @@ export function parseConversation(value: unknown): ChatConversation {
   if (kind !== 'direct' && kind !== 'group') {
     throw new TypeError('Unknown conversation kind.');
   }
-  return { id: readNumber(record, 'id'), kind, name: readString(record, 'name') };
+  const lastMessage =
+    record.last_message === undefined ? null : readNullableString(record, 'last_message');
+  const lastMessageAt =
+    record.last_message_at === undefined ? null : readNullableString(record, 'last_message_at');
+  const memberCount =
+    typeof record.member_count === 'number' && Number.isFinite(record.member_count)
+      ? record.member_count
+      : null;
+  return {
+    id: readNumber(record, 'id'),
+    kind,
+    name: readString(record, 'name'),
+    last_message: lastMessage,
+    last_message_at: lastMessageAt,
+    last_message_id: readNullableNumber(record, 'last_message_id'),
+    last_received_message_id: readNullableNumber(record, 'last_received_message_id'),
+    member_count: memberCount,
+  };
 }
 
 export function parseContact(value: unknown): Contact {
@@ -96,6 +186,7 @@ export function parseContact(value: unknown): Contact {
   return {
     id: readNumber(record, 'id'),
     username: readString(record, 'username'),
+    email: readNullableString(record, 'email'),
     display_name: readString(record, 'display_name'),
     role,
     avatar_url: sameOriginUrl(record, 'avatar_url'),
@@ -116,6 +207,18 @@ export function parseGroupMember(value: unknown): GroupMember {
   };
 }
 
+function parseGroupMembershipRequest(value: unknown): GroupMembershipRequest {
+  const record = asRecord(value);
+  return {
+    id: readNumber(record, 'id'),
+    user_id: readNumber(record, 'user_id'),
+    username: readString(record, 'username'),
+    display_name: readString(record, 'display_name'),
+    requested_by: readString(record, 'requested_by'),
+    can_review: readBoolean(record, 'can_review'),
+  };
+}
+
 export function parseGroup(value: unknown): ChatGroup {
   const record = asRecord(value);
   return {
@@ -123,11 +226,18 @@ export function parseGroup(value: unknown): ChatGroup {
     name: readString(record, 'name'),
     members: readArray(record, 'members').map(parseGroupMember),
     can_manage: readBoolean(record, 'can_manage'),
+    is_member: readBoolean(record, 'is_member'),
+    membership_requests: readArray(record, 'membership_requests').map(parseGroupMembershipRequest),
+    manager_ids: readArray(record, 'manager_ids').map((value) => {
+      if (typeof value !== 'number') throw new TypeError('Invalid manager ID.');
+      return value;
+    }),
   };
 }
 
 export function parseChatMessage(value: unknown): ChatMessage {
   const record = asRecord(value);
+  const rawAttachments = record.attachments === undefined ? [] : readArray(record, 'attachments');
   return {
     id: readNumber(record, 'id'),
     conversation_id: readNumber(record, 'conversation_id'),
@@ -135,8 +245,26 @@ export function parseChatMessage(value: unknown): ChatMessage {
     body: readString(record, 'body'),
     created_at: readString(record, 'created_at'),
     is_mine: readBoolean(record, 'is_mine'),
-    attachments: readArray(record, 'attachments').map(parseAttachment),
+    attachments: rawAttachments.map(parseAttachment),
   };
+}
+
+export function parseWsChatEvent(value: unknown): WsChatEvent {
+  const record = asRecord(value);
+  const type = readString(record, 'type');
+  if (type === 'message.created') {
+    return {
+      type: 'message.created',
+      message: parseChatMessage(readRecord(record, 'message')),
+    };
+  }
+  if (type === 'error') {
+    return {
+      type: 'error',
+      detail: readString(record, 'detail'),
+    };
+  }
+  throw new TypeError('Unknown WebSocket event type.');
 }
 
 export function parseAttachment(value: unknown): MessageAttachment {
@@ -159,6 +287,7 @@ export function parseAttachment(value: unknown): MessageAttachment {
     is_confidential: isConfidential,
     created_at: readString(record, 'created_at'),
     can_download: canDownload,
+    can_unshare: record.can_unshare === undefined ? false : readBoolean(record, 'can_unshare'),
     preview_url: previewUrl,
     download_url: downloadUrl,
   };
@@ -197,6 +326,11 @@ export function parseAuditEvent(value: unknown): AuditEvent {
     timestamp: readString(record, 'timestamp'),
     source_ip: readString(record, 'source_ip'),
     details: readString(record, 'details'),
+    outcome: record.outcome === undefined ? 'success' : readString(record, 'outcome'),
+    reason_code: readNullableString(record, 'reason_code'),
+    request_id: readNullableString(record, 'request_id'),
+    target_type: readNullableString(record, 'target_type'),
+    target_id: readNullableNumber(record, 'target_id'),
   };
 }
 
@@ -209,15 +343,12 @@ export function parseManagedUser(value: unknown): ManagedUser {
   return {
     id: readNumber(record, 'id'),
     username: readString(record, 'username'),
+    email: readNullableString(record, 'email'),
     display_name: readString(record, 'display_name'),
     role,
     is_active: readBoolean(record, 'is_active'),
+    is_invited: readBoolean(record, 'is_invited'),
   };
-}
-
-export function parseOrganisationProfile(value: unknown): OrganisationProfile {
-  const record = asRecord(value);
-  return { id: readNumber(record, 'id'), name: readString(record, 'name') };
 }
 
 /** Parses `{ "<key>": [ ... ] }` list envelopes. */

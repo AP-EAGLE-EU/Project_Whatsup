@@ -1,17 +1,23 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, FormEvent } from 'react';
 import Button from '../../../components/Button';
-import { AttachmentPreviewDialog, ReshareAttachmentDialog } from '../../../components/AttachmentDialogs';
+import { AttachmentPreviewAction, AttachmentPreviewDialog, ReshareAttachmentDialog } from '../../../components/AttachmentDialogs';
 import Link from '../../../components/Link';
 import { useAuth } from '../../../features/auth/AuthContext';
+import { useChatActivity, useMarkConversationRead } from '../../../features/chat/ChatActivity';
 import { useApi } from '../../../hooks/useApi';
-import { useLocation } from '../../../hooks/useRoute';
+import { navigate, useLocation } from '../../../hooks/useRoute';
 import { CHAT_MESSAGE_MAX_LENGTH } from '../../../types/api';
-import type { ChatConversation, ChatGroup, ChatMessage, MessageAttachment } from '../../../types/api';
+import type { ChatConversation, ChatGroup, ChatMessage, ExternalThread, MessageAttachment } from '../../../types/api';
 import { formatDateTime } from '../../../utils/format';
+import ExternalConversation from '../external/ExternalConversation';
+import MessageRequests from './MessageRequests';
+import NewMessageDialog from './NewMessageDialog';
 import styles from './ChatsScreen.module.css';
 
 type Load<T> = { status: 'loading' } | { status: 'ready'; items: T[] } | { status: 'error'; text: string };
+
+const FILTERS = ['All chats', 'Internal', 'External', 'Groups'] as const;
 
 function initials(name: string): string {
   return name.split(/\s+/).map((part) => part[0] ?? '').slice(0, 2).join('').toUpperCase();
@@ -21,15 +27,27 @@ function conversationLabel(conversation: ChatConversation): string {
   return conversation.name;
 }
 
+function FileIcon() {
+  return (
+    <svg className={styles.fileIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6" />
+    </svg>
+  );
+}
+
 export default function ChatsScreen({ conversationId }: { conversationId?: string }) {
   const api = useApi();
   const { search } = useLocation();
-  const { handleError } = useAuth();
-  const [conversations, setConversations] = useState<Load<ChatConversation>>({ status: 'loading' });
+  const { handleError, state } = useAuth();
+  const requireConfidential = state.status === 'authenticated' && state.user.organisation.require_confidential_attachments;
+  const {
+    conversations, refreshConversations, unreadConversations, markConversationRead,
+    threads, domain, externalUnavailable, refreshExternal, saveExternal, unreadExternal,
+  } = useChatActivity();
   const [groups, setGroups] = useState<Load<ChatGroup>>({ status: 'loading' });
-  const [activeId, setActiveId] = useState<number | null>(null);
-  const [messages, setMessages] = useState<Load<ChatMessage>>({ status: 'loading' });
-  const [attachments, setAttachments] = useState<Load<MessageAttachment>>({ status: 'loading' });
+  const [selection, setSelection] = useState<{ id: number | null; requestedId: number | null } | null>(null);
+  const [messageHistory, setMessages] = useState<{ id: number; load: Load<ChatMessage> } | null>(null);
+  const [attachmentHistory, setAttachments] = useState<{ id: number; load: Load<MessageAttachment> } | null>(null);
   const [draft, setDraft] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [classification, setClassification] = useState<'confidential' | 'non-confidential' | null>(null);
@@ -38,48 +56,84 @@ export default function ChatsScreen({ conversationId }: { conversationId?: strin
   const [resharingAttachment, setResharingAttachment] = useState<MessageAttachment | null>(null);
   const [shareProblem, setShareProblem] = useState<string | null>(null);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
-  const [detailsOpen, setDetailsOpen] = useState(() => window.matchMedia('(min-width: 761px)').matches);
+  const [detailsOpen, setDetailsOpen] = useState(() => window.matchMedia('(min-width: 1101px)').matches);
   const [mobileListOpen, setMobileListOpen] = useState(true);
+  const [compactChat, setCompactChat] = useState(() => window.matchMedia('(max-width: 760px)').matches);
+  const [externalId, setExternalId] = useState<number | null>(null);
+  const [showNew, setShowNew] = useState(search.get('new') === '1');
+  const [requestTab, setRequestTab] = useState<'incoming' | 'sent' | null>(null);
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]>('All chats');
+  const [query, setQuery] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const threadRef = useRef<HTMLUListElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const inputId = useId();
-  const query = search.get('search')?.trim().toLowerCase() ?? '';
   const requestedId = conversationId ?? search.get('conversation');
   const requestedConversationId =
     requestedId !== null && requestedId !== undefined && /^\d{1,9}$/.test(requestedId)
       ? Number(requestedId)
       : null;
 
+  const active = conversations.status === 'ready'
+    ? conversations.items.find((conversation) => conversation.id === selection?.id)
+    : undefined;
+  const activeId = active?.id ?? null;
+  const latestMessageId = active?.last_message_id;
+  const activeExternal = threads.find((thread) => thread.id === externalId);
+  const internalThreadOpen = activeExternal === undefined;
+  const threadVisible = !compactChat || !mobileListOpen;
+  const messages: Load<ChatMessage> = messageHistory !== null && messageHistory.id === activeId
+    ? messageHistory.load : { status: 'loading' };
+  const attachments: Load<MessageAttachment> = attachmentHistory !== null && attachmentHistory.id === activeId
+    ? attachmentHistory.load : { status: 'loading' };
+  useMarkConversationRead(
+    markConversationRead, activeId, messages.status === 'ready' ? messages.items.at(-1)?.id : undefined,
+    threadVisible && internalThreadOpen,
+  );
+
+  function openExternal(id: number) {
+    setExternalId(id);
+    setRequestTab(null);
+    setMobileListOpen(false);
+  }
+
+  function closeNew() {
+    setShowNew(false);
+    if (search.get('new') === '1') navigate('/chats', { replace: true });
+  }
+
   useEffect(() => {
-    const mediaQuery = window.matchMedia('(min-width: 761px)');
+    const mediaQuery = window.matchMedia('(min-width: 1101px)');
+    const compactQuery = window.matchMedia('(max-width: 760px)');
     function syncDetails(event: MediaQueryListEvent) {
       setDetailsOpen(event.matches);
     }
+    function syncCompact(event: MediaQueryListEvent) {
+      setCompactChat(event.matches);
+    }
     mediaQuery.addEventListener('change', syncDetails);
-    return () => mediaQuery.removeEventListener('change', syncDetails);
+    compactQuery.addEventListener('change', syncCompact);
+    return () => {
+      mediaQuery.removeEventListener('change', syncDetails);
+      compactQuery.removeEventListener('change', syncCompact);
+    };
   }, []);
 
   useEffect(() => {
-    let active = true;
-    api.chats
-      .listConversations()
-      .then((items) => {
-        if (!active) return;
-        setConversations({ status: 'ready', items });
-        const requested = items.find((item) => item.id === requestedConversationId);
-        const searched = query === ''
-          ? undefined
-          : items.find((item) => conversationLabel(item).toLowerCase().includes(query));
-        setActiveId(requested?.id ?? searched?.id ?? items[0]?.id ?? null);
-      })
-      .catch((error: unknown) => {
-        if (active) setConversations({ status: 'error', text: handleError(error) });
-      });
-    return () => {
-      active = false;
-    };
-  }, [api, handleError, query, requestedConversationId]);
+    void refreshConversations();
+  }, [refreshConversations, requestedConversationId]);
+
+  useEffect(() => {
+    if (conversations.status !== 'ready') return;
+    setSelection((current) => {
+      if (current?.requestedId === requestedConversationId
+        && conversations.items.some((item) => item.id === current.id)) return current;
+      const requested = conversations.items.find((item) => item.id === requestedConversationId);
+      if (requested !== undefined) return { id: requested.id, requestedId: requestedConversationId };
+      const firstRead = conversations.items.find((item) => !unreadConversations.has(item.id));
+      return { id: firstRead?.id ?? null, requestedId: null };
+    });
+  }, [conversations, requestedConversationId, unreadConversations]);
 
   useEffect(() => {
     let active = true;
@@ -97,44 +151,36 @@ export default function ChatsScreen({ conversationId }: { conversationId?: strin
   }, [api, handleError]);
 
   useEffect(() => {
-    if (activeId === null) {
-      setMessages({ status: 'ready', items: [] });
-      return;
-    }
+    if (activeId === null || !internalThreadOpen) return;
     let active = true;
-    setMessages({ status: 'loading' });
     api.chats
       .listMessages(activeId)
       .then((items) => {
-        if (active) setMessages({ status: 'ready', items });
+        if (active) setMessages({ id: activeId, load: { status: 'ready', items } });
       })
       .catch((error: unknown) => {
-        if (active) setMessages({ status: 'error', text: handleError(error) });
+        if (active) setMessages({ id: activeId, load: { status: 'error', text: handleError(error) } });
       });
     return () => {
       active = false;
     };
-  }, [api, handleError, activeId]);
+  }, [api, handleError, activeId, latestMessageId, internalThreadOpen]);
 
   useEffect(() => {
-    if (activeId === null) {
-      setAttachments({ status: 'ready', items: [] });
-      return;
-    }
+    if (activeId === null || !internalThreadOpen) return;
     let active = true;
-    setAttachments({ status: 'loading' });
     api.chats
       .listAttachments(activeId)
       .then((items) => {
-        if (active) setAttachments({ status: 'ready', items });
+        if (active) setAttachments({ id: activeId, load: { status: 'ready', items } });
       })
       .catch((error: unknown) => {
-        if (active) setAttachments({ status: 'error', text: handleError(error) });
+        if (active) setAttachments({ id: activeId, load: { status: 'error', text: handleError(error) } });
       });
     return () => {
       active = false;
     };
-  }, [api, handleError, activeId]);
+  }, [api, handleError, activeId, latestMessageId, internalThreadOpen]);
 
   useEffect(() => {
     const thread = threadRef.current;
@@ -143,64 +189,43 @@ export default function ChatsScreen({ conversationId }: { conversationId?: strin
 
   function selectConversation(id: number) {
     if (sending) return;
+    setExternalId(null);
     if (id === activeId) {
       setMobileListOpen(false);
       return;
     }
-    setActiveId(id);
+    setSelection({ id, requestedId: requestedConversationId });
     setMobileListOpen(false);
     setProblem(null);
   }
 
-  async function send() {
-    const body = draft.trim();
-    if (body === '' || activeId === null || sending) return;
-    setSending(true);
-    setProblem(null);
-    try {
-      const sent = await api.chats.send(activeId, body);
-      setMessages((previous) =>
-        previous.status === 'ready' ? { status: 'ready', items: [...previous.items, sent] } : previous,
-      );
-      setDraft('');
-    } catch (error) {
-      setProblem(handleError(error));
-    } finally {
-      setSending(false);
-    }
+  function clearAttachment() {
+    setFile(null);
+    setClassification(null);
+    if (fileInputRef.current !== null) fileInputRef.current.value = '';
   }
 
-  async function uploadFile() {
-    if (
-      activeId === null
-      || file === null
-      || classification === null
-      || sending
-      || messages.status !== 'ready'
-    ) return;
+  const attachmentClassification = requireConfidential ? 'confidential' : classification;
+  const canSend = !sending && activeId !== null && messages.status === 'ready'
+    && (file === null ? draft.trim() !== '' : attachmentClassification !== null);
+
+  async function send() {
+    if (!canSend || activeId === null) return;
     setSending(true);
     setProblem(null);
     try {
-      const uploadedMessage = await api.chats.uploadAttachment(
-        activeId,
-        file,
-        classification === 'confidential',
-      );
-      const uploaded = uploadedMessage.attachments[0];
-      if (uploaded === undefined) throw new TypeError('The upload response did not include its attachment.');
-      setMessages((previous) =>
-        previous.status === 'ready'
-          ? { status: 'ready', items: [...previous.items, uploadedMessage] }
-          : { status: 'ready', items: [uploadedMessage] },
-      );
-      setAttachments((previous) =>
-        previous.status === 'ready'
-          ? { status: 'ready', items: [...previous.items, uploaded] }
-          : { status: 'ready', items: [uploaded] },
-      );
-      setFile(null);
-      setClassification(null);
-      if (fileInputRef.current !== null) fileInputRef.current.value = '';
+      const body = draft.trim();
+      const sent = file === null
+        ? await api.chats.send(activeId, body)
+        : await api.chats.uploadAttachment(activeId, file, attachmentClassification === 'confidential', body);
+      setMessages((current) => {
+        if (current?.id !== activeId || current.load.status !== 'ready'
+          || current.load.items.some((item) => item.id === sent.id)) return current;
+        return { id: activeId, load: { status: 'ready', items: [...current.load.items, sent] } };
+      });
+      void refreshConversations();
+      setDraft('');
+      clearAttachment();
     } catch (error) {
       setProblem(handleError(error));
     } finally {
@@ -217,6 +242,7 @@ export default function ChatsScreen({ conversationId }: { conversationId?: strin
     setShareNotice(null);
     try {
       await api.chats.reshareAttachment(sourceConversationId, attachment.id, targetConversationId);
+      void refreshConversations();
       const target = conversations.status === 'ready'
         ? conversations.items.find((conversation) => conversation.id === targetConversationId)
         : undefined;
@@ -229,7 +255,7 @@ export default function ChatsScreen({ conversationId }: { conversationId?: strin
   }
 
   function handleMessageKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       void send();
     }
@@ -246,22 +272,18 @@ export default function ChatsScreen({ conversationId }: { conversationId?: strin
   if (conversations.status === 'error') {
     return <p className={styles.notice} role="alert">{conversations.text}</p>;
   }
-  if (conversations.items.length === 0) {
-    return (
-      <div className={styles.emptyState}>
-        <h2>Your messages will appear here</h2>
-        <p>Start a conversation with a colleague or open a group you belong to.</p>
-        <Link to="/contacts" className={styles.startLink}>Find a colleague</Link>
-      </div>
-    );
-  }
-
-  const active = conversations.items.find((conversation) => conversation.id === activeId);
-  const visibleConversations = conversations.items.filter((conversation) =>
-    query === '' || conversationLabel(conversation).toLowerCase().includes(query),
-  );
-  const directConversations = visibleConversations.filter((conversation) => conversation.kind === 'direct');
-  const groupConversations = visibleConversations.filter((conversation) => conversation.kind === 'group');
+  const showDetails = detailsOpen && activeExternal === undefined && active !== undefined;
+  const needle = query.trim().toLowerCase();
+  const matches = (...fields: (string | null | undefined)[]) =>
+    fields.some((value) => value?.toLowerCase().includes(needle));
+  const directConversations = conversations.items.filter((conversation) =>
+    conversation.kind === 'direct' && matches(conversation.name, conversation.last_message));
+  const groupConversations = conversations.items.filter((conversation) =>
+    conversation.kind === 'group' && matches(conversation.name, conversation.last_message));
+  const matchingExternal = threads.filter((thread) =>
+    (thread.status === 'accepted' || (thread.status === 'pending' && !thread.incoming))
+    && matches(thread.contact, thread.address, thread.last_message));
+  const pending = threads.filter((thread) => thread.incoming && thread.status === 'pending').length;
   const activeGroup = groups.status === 'ready'
     ? groups.items.find((group) => group.id === activeId)
     : undefined;
@@ -272,7 +294,7 @@ export default function ChatsScreen({ conversationId }: { conversationId?: strin
         <button
           type="button"
           className={styles.conversation}
-          aria-current={conversation.id === activeId ? 'true' : undefined}
+          aria-current={conversation.id === activeId && activeExternal === undefined ? 'true' : undefined}
           disabled={sending}
           onClick={() => selectConversation(conversation.id)}
         >
@@ -281,50 +303,98 @@ export default function ChatsScreen({ conversationId }: { conversationId?: strin
           </span>
           <span className={styles.conversationInfo}>
             <strong>{conversationLabel(conversation)}</strong>
-            <small>{conversation.kind === 'group' ? 'Group conversation' : 'Direct conversation'}</small>
+            <small>{conversation.last_message ?? (conversation.kind === 'group' ? 'Group conversation' : 'Direct conversation')}</small>
           </span>
+          {unreadConversations.has(conversation.id) && <span className={styles.unreadBadge}>Unread</span>}
         </button>
       </li>
     );
   }
 
+  function renderExternal(thread: ExternalThread) {
+    return (
+      <li key={`external-${thread.id}`}>
+        <button type="button" className={styles.conversation}
+          aria-current={thread.id === activeExternal?.id ? 'true' : undefined}
+          onClick={() => thread.status === 'accepted' ? openExternal(thread.id) : setRequestTab('sent')}>
+          <span className={styles.avatar} aria-hidden="true">{initials(thread.contact)}</span>
+          <span className={styles.conversationInfo}>
+            <strong>{thread.contact} <span className={styles.externalBadge}>External</span></strong>
+            <small>{thread.status === 'pending' ? 'Awaiting request acceptance' : thread.last_message ?? thread.organisation ?? thread.address}</small>
+          </span>
+          {unreadExternal.has(thread.id) && <span className={styles.unreadBadge}>Unread</span>}
+        </button>
+      </li>
+    );
+  }
+
+  const recent = [
+    ...(filter === 'All chats' || filter === 'Internal' ? directConversations.map((chat) => ({
+      date: chat.last_message_at, element: renderConversation(chat),
+    })) : []),
+    ...(filter === 'All chats' || filter === 'External' ? matchingExternal.map((thread) => ({
+      date: thread.last_message_at, element: renderExternal(thread),
+    })) : []),
+  ].sort((left, right) => (right.date ?? '').localeCompare(left.date ?? ''));
+  const showGroups = (filter === 'All chats' || filter === 'Groups') && groupConversations.length > 0;
+
   return (
-    <div className={`${styles.chat} ${detailsOpen ? '' : styles.chatDetailsHidden}`}>
+    <div className={`${styles.chat} ${showDetails ? '' : styles.chatDetailsHidden}`}>
       <aside
         className={`${styles.list} ${mobileListOpen ? styles.mobileListOpen : ''}`}
         aria-label="Conversation list"
       >
         <div className={styles.listHeader}>
           <h1>Messages</h1>
-          <Link to="/contacts" className={styles.newMessage}>New message</Link>
+          <Button onClick={() => setShowNew(true)}>＋ New message</Button>
+          <input className={styles.chatSearch} type="search" aria-label="Search conversations"
+            placeholder="Search conversations" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <div className={styles.filters} aria-label="Chat filters">
+            {FILTERS.map((item) => (
+              <button type="button" key={item} aria-pressed={filter === item} onClick={() => setFilter(item)}>{item}</button>
+            ))}
+          </div>
+          <Button variant="ghost" onClick={() => setRequestTab('incoming')}>
+            Message requests {pending > 0 && <span className={styles.requestCount}>{pending}</span>}
+          </Button>
+          {externalUnavailable && <p role="status">External conversations are temporarily unavailable.</p>}
         </div>
-        {query !== '' && (
-          <p className={styles.searchSummary}>
-            {visibleConversations.length} result{visibleConversations.length === 1 ? '' : 's'} for “{search.get('search')}”
-          </p>
-        )}
-        {directConversations.length > 0 && (
+        {recent.length > 0 && (
           <section className={styles.conversationSection} aria-labelledby="direct-heading">
-            <h2 id="direct-heading">Direct chats</h2>
-            <ul className={styles.conversations}>{directConversations.map(renderConversation)}</ul>
+            <h2 id="direct-heading">Recent chats</h2>
+            <ul className={styles.conversations}>{recent.map((entry) => entry.element)}</ul>
           </section>
         )}
-        {groupConversations.length > 0 && (
+        {showGroups && (
           <section className={styles.conversationSection} aria-labelledby="groups-heading">
             <h2 id="groups-heading">Groups</h2>
             <ul className={styles.conversations}>{groupConversations.map(renderConversation)}</ul>
           </section>
         )}
-        {visibleConversations.length === 0 && (
-          <p className={styles.noResults}>No conversations match your search.</p>
-        )}
+        {!showGroups && recent.length === 0 && <p className={styles.noMatches}>No conversations match this view.</p>}
       </aside>
 
       <section
         className={`${styles.thread} ${mobileListOpen ? '' : styles.mobileThreadOpen}`}
-        aria-label={active ? `Conversation ${conversationLabel(active)}` : 'Conversation'}
+        aria-label={`Conversation ${activeExternal?.contact ?? active?.name ?? ''}`.trim()}
       >
-        {active === undefined ? (
+        {activeExternal !== undefined ? (
+          <>
+            <header className={styles.threadHeader}>
+              <button type="button" className={styles.backToList} onClick={() => setMobileListOpen(true)}>‹ Chats</button>
+              <div className={styles.threadHeading}>
+                <h2>{activeExternal.contact} <span className={styles.externalBadge}>External</span></h2>
+                <p>{activeExternal.organisation ?? activeExternal.address}</p>
+              </div>
+            </header>
+            <div className={styles.externalPane}>
+              {activeExternal.status === 'accepted'
+                ? <ExternalConversation key={activeExternal.id} thread={activeExternal}
+                    visible={threadVisible} onChanged={refreshExternal} />
+                : <p role="status">This external connection is {activeExternal.status}.</p>}
+            </div>
+          </>
+        ) : active === undefined ? (
           <div className={styles.emptyThread}>
             <p>Select a conversation to view messages.</p>
           </div>
@@ -373,14 +443,15 @@ export default function ChatsScreen({ conversationId }: { conversationId?: strin
                       <p className={styles.body}>{message.body}</p>
                       {message.attachments.map((attachment) => (
                         <div className={styles.messageAttachment} key={attachment.id}>
-                          <div>
+                          <span className={attachment.is_confidential ? styles.confidential : styles.nonConfidential}>
+                            {attachment.is_confidential ? 'Confidential · preview only' : 'Non-confidential'}
+                          </span>
+                          <div className={styles.attachmentName}>
+                            <FileIcon />
                             <strong>{attachment.filename}</strong>
-                            <span className={attachment.is_confidential ? styles.confidential : styles.nonConfidential}>
-                              {attachment.is_confidential ? 'Confidential · preview only' : 'Non-confidential'}
-                            </span>
                           </div>
                           <div className={styles.attachmentActions}>
-                            <Button variant="ghost" onClick={() => setPreviewingAttachment(attachment)}>Preview</Button>
+                            <AttachmentPreviewAction attachment={attachment} onPreview={setPreviewingAttachment} />
                             {attachment.can_download && attachment.download_url !== null && (
                               <a href={attachment.download_url} className={styles.downloadAttachment}>Download</a>
                             )}
@@ -411,21 +482,64 @@ export default function ChatsScreen({ conversationId }: { conversationId?: strin
             {shareNotice !== null && <p className={styles.success} role="status">{shareNotice}</p>}
             <div className={styles.composerArea}>
               {file !== null && (
-                <div className={styles.fileSelection}>
-                  <span>{file.name} · {Math.ceil(file.size / 1024)} KB</span>
-                  <button
-                    type="button"
-                    aria-label="Remove selected file"
-                    onClick={() => {
-                      setFile(null);
-                      if (fileInputRef.current !== null) fileInputRef.current.value = '';
+                <div className={styles.draftAttachment}>
+                  <label className={styles.classificationLabel} htmlFor={`${inputId}-classification`}>
+                    {requireConfidential ? 'Classification required by your organisation' : 'File classification'}
+                  </label>
+                  <select
+                    id={`${inputId}-classification`}
+                    value={attachmentClassification ?? ''}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setClassification(value === '' ? null : value as 'confidential' | 'non-confidential');
                     }}
+                    disabled={sending || requireConfidential}
                   >
-                    Remove
-                  </button>
+                    <option value="">Choose classification</option>
+                    <option value="confidential">Confidential</option>
+                    <option value="non-confidential">Non-confidential</option>
+                  </select>
+                  <div className={styles.fileSelection}>
+                    <FileIcon />
+                    <span className={styles.fileDescription}>
+                      <strong title={file.name}>{file.name}</strong>
+                      <small>{Math.max(1, Math.ceil(file.size / 1024))} KB</small>
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Remove selected file"
+                      onClick={clearAttachment}
+                      disabled={sending}
+                    >
+                      ×
+                    </button>
+                  </div>
                 </div>
               )}
               <form className={styles.composer} onSubmit={submitMessage} aria-label="Send a message">
+                <Button
+                  variant="ghost"
+                  className={styles.attachButton}
+                  aria-label="Attach file"
+                  title="Attach file"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={sending || activeId === null}
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                    <path d="m8 12.5 6.7-6.7a3 3 0 0 1 4.2 4.2l-8.5 8.5a5 5 0 0 1-7.1-7.1l8.2-8.2" />
+                  </svg>
+                </Button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".pdf,.png,.jpg,.jpeg,.webp,.txt"
+                  onChange={(event) => {
+                    setFile(event.target.files?.[0] ?? null);
+                    setClassification(null);
+                  }}
+                  disabled={sending || activeId === null}
+                  hidden
+                />
                 <label htmlFor={inputId} className="visually-hidden">Message</label>
                 <textarea
                   id={inputId}
@@ -435,57 +549,20 @@ export default function ChatsScreen({ conversationId }: { conversationId?: strin
                   maxLength={CHAT_MESSAGE_MAX_LENGTH}
                   placeholder={`Message ${conversationLabel(active)}…`}
                   value={draft}
-                  disabled={activeId === null || messages.status !== 'ready'}
+                  disabled={sending || activeId === null || messages.status !== 'ready'}
                   onChange={(event) => setDraft(event.target.value)}
                   onKeyDown={handleMessageKeyDown}
                 />
-                <Button type="submit" className={styles.sendButton} disabled={sending || draft.trim() === '' || messages.status !== 'ready'}>
-                  Send
+                <Button type="submit" className={styles.sendButton} disabled={!canSend}>
+                  {sending ? 'Sending…' : 'Send'}
                 </Button>
               </form>
-              <div className={styles.composerTools}>
-                <label className={styles.attachButton}>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                    <path d="m8 12.5 6.7-6.7a3 3 0 0 1 4.2 4.2l-8.5 8.5a5 5 0 0 1-7.1-7.1l8.2-8.2" />
-                  </svg>
-                  Attach file
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".pdf,.png,.jpg,.jpeg,.webp,.txt"
-                    onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-                    disabled={sending || activeId === null}
-                  />
-                </label>
-                <label className={styles.classificationLabel} htmlFor={`${inputId}-classification`}>File classification</label>
-                <select
-                  id={`${inputId}-classification`}
-                  value={classification ?? ''}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setClassification(value === '' ? null : value as 'confidential' | 'non-confidential');
-                  }}
-                  disabled={sending || file === null}
-                >
-                  <option value="">Choose classification</option>
-                  <option value="confidential">Confidential</option>
-                  <option value="non-confidential">Non-confidential</option>
-                </select>
-                <Button
-                  variant="ghost"
-                  className={styles.uploadButton}
-                  disabled={sending || file === null || classification === null || messages.status !== 'ready'}
-                  onClick={() => void uploadFile()}
-                >
-                  {sending ? 'Sending…' : 'Send attachment'}
-                </Button>
-              </div>
             </div>
           </>
         )}
       </section>
 
-      {active !== undefined && (
+      {active !== undefined && activeExternal === undefined && (
         <aside
           className={`${styles.details} ${detailsOpen ? '' : styles.detailsHidden}`}
           aria-label="Conversation details"
@@ -533,7 +610,7 @@ export default function ChatsScreen({ conversationId }: { conversationId?: strin
                       {attachment.is_confidential && <span className={styles.confidential}>Confidential</span>}
                     </span>
                     <div className={styles.attachmentActions}>
-                      <Button variant="ghost" onClick={() => setPreviewingAttachment(attachment)}>Preview</Button>
+                      <AttachmentPreviewAction attachment={attachment} onPreview={setPreviewingAttachment} />
                       {attachment.can_download && attachment.download_url !== null && (
                         <a href={attachment.download_url} className={styles.downloadAttachment}>Download</a>
                       )}
@@ -569,6 +646,16 @@ export default function ChatsScreen({ conversationId }: { conversationId?: strin
             reshareAttachment(active.id, resharingAttachment, targetConversationId)}
         />
       )}
+      {showNew && <NewMessageDialog domain={domain} onClose={closeNew}
+        onInternal={(id) => { closeNew(); selectConversation(id); navigate(`/chats?conversation=${id}`); }}
+        onExternal={(thread) => {
+          closeNew();
+          saveExternal(thread);
+          if (thread.status === 'accepted') openExternal(thread.id);
+          else setRequestTab(thread.incoming ? 'incoming' : 'sent');
+        }} />}
+      {requestTab !== null && <MessageRequests key={requestTab} initialTab={requestTab} threads={threads}
+        onClose={() => setRequestTab(null)} onUpdate={saveExternal} onOpen={openExternal} />}
     </div>
   );
 }
