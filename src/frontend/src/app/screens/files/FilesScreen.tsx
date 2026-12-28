@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import Button from '../../../components/Button';
-import { AttachmentPreviewDialog, ReshareAttachmentDialog } from '../../../components/AttachmentDialogs';
+import Notice from '../../../components/Notice';
+import Modal from '../../../components/Modal';
+import { AttachmentPreviewAction, AttachmentPreviewDialog, ReshareAttachmentDialog } from '../../../components/AttachmentDialogs';
 import PageHeader from '../../../components/PageHeader';
 import { useAuth } from '../../../features/auth/AuthContext';
 import { useApi } from '../../../hooks/useApi';
@@ -41,7 +43,8 @@ function fileKind(filename: string): string {
 
 export default function FilesScreen() {
   const api = useApi();
-  const { handleError } = useAuth();
+  const { handleError, state } = useAuth();
+  const requireConfidential = state.status === 'authenticated' && state.user.organisation.require_confidential_attachments;
   const [files, setFiles] = useState<Load<LibraryFile>>({ status: 'loading' });
   const [conversations, setConversations] = useState<Load<ChatConversation>>({ status: 'loading' });
   const [query, setQuery] = useState('');
@@ -50,11 +53,14 @@ export default function FilesScreen() {
   const [dateFilter, setDateFilter] = useState<DateFilter>('all');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [previewingAttachment, setPreviewingAttachment] = useState<MessageAttachment | null>(null);
   const [resharingFile, setResharingFile] = useState<LibraryFile | null>(null);
   const [shareProblem, setShareProblem] = useState<string | null>(null);
+  const [unsharingFile, setUnsharingFile] = useState<LibraryFile | null>(null);
+  const [unsharing, setUnsharing] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -108,6 +114,7 @@ export default function FilesScreen() {
 
   async function uploadFile(conversationId: number, file: File, confidential: boolean): Promise<boolean> {
     setUploading(true);
+    setUploadError(null);
     setProblem(null);
     setNotice(null);
     try {
@@ -123,6 +130,7 @@ export default function FilesScreen() {
             status: 'ready',
             items: [...current.items, {
               ...uploaded,
+              can_unshare: true,
               conversation_id: conversation.id,
               conversation_name: conversation.name,
             }],
@@ -132,7 +140,7 @@ export default function FilesScreen() {
       setNotice('Attachment sent in the conversation and added to the file library.');
       return true;
     } catch (error) {
-      setProblem(handleError(error));
+      setUploadError(handleError(error));
       return false;
     } finally {
       setUploading(false);
@@ -144,15 +152,40 @@ export default function FilesScreen() {
     setProblem(null);
     setNotice(null);
     try {
-      await api.chats.reshareAttachment(file.conversation_id, file.id, targetConversationId);
+      const message = await api.chats.reshareAttachment(file.conversation_id, file.id, targetConversationId);
       const target = conversations.status === 'ready'
         ? conversations.items.find((conversation) => conversation.id === targetConversationId)
         : undefined;
+      if (target !== undefined) {
+        setFiles((current) => current.status === 'ready' ? {
+          status: 'ready',
+          items: [...current.items, ...message.attachments.map((attachment) => ({
+            ...attachment, can_unshare: true, conversation_id: target.id, conversation_name: target.name,
+          }))],
+        } : current);
+      }
       setNotice(`Attachment shared with ${target?.name ?? 'the selected conversation'}.`);
       return true;
     } catch (error) {
       setShareProblem(handleError(error));
       return false;
+    }
+  }
+
+  async function unshareFile(file: LibraryFile) {
+    setUnsharing(true);
+    setShareProblem(null);
+    try {
+      await api.chats.unshareAttachment(file.conversation_id, file.id);
+      setFiles((current) => current.status === 'ready'
+        ? { status: 'ready', items: current.items.filter((item) => item.id !== file.id) }
+        : current);
+      setUnsharingFile(null);
+      setNotice('File unshared from the conversation.');
+    } catch (error) {
+      setShareProblem(handleError(error));
+    } finally {
+      setUnsharing(false);
     }
   }
 
@@ -168,10 +201,11 @@ export default function FilesScreen() {
           description="Manage files shared in conversations you are authorised to access."
           icon={<><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10z" /><path d="M13 3v7h7M8 14h8M8 17h8" /></>}
         />
-        <Button onClick={() => setDialogOpen(true)}>Upload file</Button>
+        <Button onClick={() => { setUploadError(null); setDialogOpen(true); }}>Upload file</Button>
       </div>
       {problem !== null && <p className={styles.error} role="alert">{problem}</p>}
       {notice !== null && <p className={styles.success} role="status">{notice}</p>}
+      <Notice>Confidential files are preview-only and can be shared internally. Non-confidential files can be downloaded.</Notice>
 
       <section className={styles.card} aria-label="Files and attachments">
         <form className={styles.filters} onSubmit={submitFilters}>
@@ -256,7 +290,7 @@ export default function FilesScreen() {
                     <td className={styles.nowrap}>{formatDateTime(file.created_at)}</td>
                     <td>
                       <div className={styles.rowActions}>
-                        <Button variant="ghost" onClick={() => setPreviewingAttachment(file)}>Preview</Button>
+                        <AttachmentPreviewAction attachment={file} onPreview={setPreviewingAttachment} />
                         {file.can_download && file.download_url !== null && (
                           <a className={styles.download} href={file.download_url}>Download</a>
                         )}
@@ -269,6 +303,14 @@ export default function FilesScreen() {
                         >
                           Share
                         </Button>
+                        {file.can_unshare && (
+                          <Button variant="ghost" onClick={() => {
+                            setShareProblem(null);
+                            setUnsharingFile(file);
+                          }}>
+                            Unshare
+                          </Button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -281,11 +323,13 @@ export default function FilesScreen() {
 
       <UploadAttachmentDialog
         open={dialogOpen}
+        requireConfidential={requireConfidential}
         uploading={uploading}
         conversations={conversations.status === 'ready' ? conversations.items : []}
         onClose={() => setDialogOpen(false)}
         onUpload={uploadFile}
-        uploadError={problem}
+        onFileChange={() => setUploadError(null)}
+        uploadError={uploadError}
       />
       <AttachmentPreviewDialog
         attachment={previewingAttachment}
@@ -301,6 +345,19 @@ export default function FilesScreen() {
           onShare={(targetConversationId) => reshareFile(resharingFile, targetConversationId)}
         />
       )}
+      <Modal open={unsharingFile !== null} title="Unshare file" onClose={() => {
+        if (!unsharing) setUnsharingFile(null);
+      }}>
+        {unsharingFile !== null && (
+          <>
+            <p>Remove <strong>{unsharingFile.filename}</strong> from <strong>{unsharingFile.conversation_name}</strong>? Members will lose access to this copy.</p>
+            {shareProblem !== null && <Notice tone="error">{shareProblem}</Notice>}
+            <Button variant="danger" disabled={unsharing} onClick={() => void unshareFile(unsharingFile)}>
+              {unsharing ? 'Unsharing…' : 'Unshare file'}
+            </Button>
+          </>
+        )}
+      </Modal>
     </div>
   );
 }

@@ -5,17 +5,13 @@ import { useAuth } from '../../../features/auth/AuthContext';
 import { useApi } from '../../../hooks/useApi';
 import { navigate } from '../../../hooks/useRoute';
 import type { Contact } from '../../../types/api';
+import { ROLE_LABELS } from '../../../types/api';
 import styles from './ContactsScreen.module.css';
 
 type Load =
   | { status: 'loading' }
   | { status: 'ready'; contacts: Contact[] }
   | { status: 'error'; text: string };
-
-function roleLabel(role: Contact['role']): string {
-  if (role === 'org_admin') return 'IT Admin';
-  return role === 'group_manager' ? 'Group Manager' : 'Employee';
-}
 
 export default function ContactsScreen() {
   const api = useApi();
@@ -45,7 +41,7 @@ export default function ContactsScreen() {
     const needle = query.trim().toLowerCase();
     if (needle === '') return load.contacts;
     return load.contacts.filter((contact) =>
-      [contact.display_name, contact.username, roleLabel(contact.role)]
+      [contact.display_name, contact.email ?? '', ROLE_LABELS[contact.role]]
         .some((value) => value.toLowerCase().includes(needle)),
     );
   }, [load, query]);
@@ -79,7 +75,7 @@ export default function ContactsScreen() {
         autoComplete="off"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
-        placeholder="Search by name, username or role"
+        placeholder="Search by name, email or role"
       />
 
       {problem !== null && <p className={styles.notice} role="alert">{problem}</p>}
@@ -99,7 +95,7 @@ export default function ContactsScreen() {
               </span>
               <span className={styles.details}>
                 <strong>{contact.display_name}</strong>
-                <span>@{contact.username} · {roleLabel(contact.role)}</span>
+                <span>{contact.email ? `${contact.email} · ` : ''}{ROLE_LABELS[contact.role]}</span>
               </span>
               <Button
                 variant="ghost"

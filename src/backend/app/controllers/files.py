@@ -1,4 +1,4 @@
-from urllib.parse import quote, unquote
+from urllib.parse import unquote
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -7,12 +7,14 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.services import file_storage
+from app.services import file_storage, messaging
 from app.services.access import client_ip
 from app.services.auth import current_user, verify_csrf
+from app.services.audit import record_event
+from app.services.ws_manager import manager
 from app.views.auth import UserView, user_view
 from app.views.files import ReshareAttachmentRequest, StoredFileList
-from app.views.messaging import MessageView
+from app.views.messaging import MESSAGE_MAX_LENGTH, MessageView
 
 router = APIRouter(tags=["files"])
 
@@ -76,10 +78,18 @@ async def upload_attachment(
     confidential: bool = False,
 ) -> MessageView:
     user = current_user(db, request)
+    request.state.audit_note = f"Requested confidential={confidential}; no classification committed."
     content = await _read_limited_body(request, file_storage.MAX_ATTACHMENT_BYTES)
+    encoded_caption = request.headers.get("x-message-body", "")
+    try:
+        if len(encoded_caption) > MESSAGE_MAX_LENGTH * 12:
+            raise ValueError
+        caption = unquote(encoded_caption, errors="strict")
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid attachment message.") from None
     # The malware scan, the file write and the database work block: run them in a worker
     # thread so that one upload does not freeze every other request.
-    return await run_in_threadpool(
+    message = await run_in_threadpool(
         file_storage.store_attachment,
         db,
         user,
@@ -88,7 +98,26 @@ async def upload_attachment(
         content,
         confidential,
         client_ip(request),
+        caption,
     )
+    await manager.broadcast_message_created(
+        message, sender_id=user.id,
+        session_ids=messaging.conversation_session_ids(db, conversation_id),
+    )
+    return message
+
+
+@router.delete(
+    "/conversations/{conversation_id}/attachments/{file_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(verify_csrf)],
+)
+def unshare_attachment(
+    conversation_id: int, file_id: int, request: Request,
+    db: Annotated[Session, Depends(get_db)],
+) -> None:
+    user = current_user(db, request)
+    file_storage.unshare_attachment(db, user, conversation_id, file_id, client_ip(request))
 
 
 @router.get("/conversations/{conversation_id}/attachments/{file_id}/preview")
@@ -98,18 +127,7 @@ def preview_attachment(
     request: Request,
     db: Annotated[Session, Depends(get_db)],
 ) -> FileResponse:
-    user = current_user(db, request)
-    stored_file = file_storage.attachment_for_preview(db, user, conversation_id, file_id)
-    encoded_filename = quote(stored_file.original_filename, safe="")
-    return FileResponse(
-        file_storage.safe_file_path(stored_file.storage_key),
-        media_type=stored_file.content_type,
-        headers={
-            "Content-Disposition": f"inline; filename*=UTF-8''{encoded_filename}",
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "private, no-store",
-        },
-    )
+    return _attachment_response(request, db, conversation_id, file_id, download=False)
 
 
 @router.get("/conversations/{conversation_id}/attachments/{file_id}")
@@ -119,12 +137,37 @@ def download_attachment(
     request: Request,
     db: Annotated[Session, Depends(get_db)],
 ) -> FileResponse:
+    return _attachment_response(request, db, conversation_id, file_id, download=True)
+
+
+def _attachment_response(
+    request: Request, db: Session, conversation_id: int, file_id: int, *, download: bool
+) -> FileResponse:
     user = current_user(db, request)
-    stored_file = file_storage.attachment_for_download(db, user, conversation_id, file_id)
+    lookup = file_storage.attachment_for_download if download else file_storage.attachment_for_preview
+    try:
+        stored_file = lookup(db, user, conversation_id, file_id)
+    except HTTPException as error:
+        if download and error.status_code == status.HTTP_403_FORBIDDEN:
+            request.state.audit_reason = "confidential_download_disabled"
+        raise
+    path = file_storage.safe_file_path(stored_file.storage_key)
+    if not path.is_file():
+        request.state.audit_reason = "stored_file_missing"
+        raise HTTPException(status_code=404, detail="Attachment not found.")
+    action = "download" if download else "preview"
+    record_event(
+        db, event_type=f"attachment_{action}_authorized", organisation_id=user.organisation_id,
+        actor_user_id=user.id, source_ip=client_ip(request),
+        details=f"Conversation {conversation_id}; confidential={stored_file.is_confidential}.",
+        target_type="attachment", target_id=stored_file.id,
+    )
+    db.commit()
     return FileResponse(
-        file_storage.safe_file_path(stored_file.storage_key),
+        path,
         media_type=stored_file.content_type,
         filename=stored_file.original_filename,
+        content_disposition_type="attachment" if download else "inline",
         headers={
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "private, no-store",
@@ -138,7 +181,7 @@ def download_attachment(
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(verify_csrf)],
 )
-def reshare_attachment(
+async def reshare_attachment(
     conversation_id: int,
     file_id: int,
     payload: ReshareAttachmentRequest,
@@ -146,7 +189,7 @@ def reshare_attachment(
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageView:
     user = current_user(db, request)
-    return file_storage.reshare_attachment(
+    message = file_storage.reshare_attachment(
         db,
         user,
         conversation_id,
@@ -154,6 +197,11 @@ def reshare_attachment(
         payload.target_conversation_id,
         client_ip(request),
     )
+    await manager.broadcast_message_created(
+        message, sender_id=user.id,
+        session_ids=messaging.conversation_session_ids(db, message.conversation_id),
+    )
+    return message
 
 
 @router.post(

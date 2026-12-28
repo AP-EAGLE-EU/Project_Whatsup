@@ -7,13 +7,15 @@ import threading
 import time
 from collections import deque
 
-from fastapi import HTTPException, Request, Response, status
+from fastapi import HTTPException, Request, Response, WebSocket, status
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.models.auth_session import AuthSession
 from app.models.user import User
-from app.services.audit import record_event
+from app.services.access import client_ip
+from app.services.audit import identify_actor, record_event
+from app.services import mfa
 
 SESSION_COOKIE = "session_token"
 CSRF_COOKIE = "csrf_token"
@@ -21,7 +23,7 @@ CSRF_HEADER = "X-CSRF-Token"
 SESSION_DURATION_SECONDS = 8 * 60 * 60
 PASSWORD_HASH_ITERATIONS = 600_000
 PASSWORD_HASH_ALGORITHM = "pbkdf2_sha256"
-LOGIN_FAILURE = "Invalid username or password."
+LOGIN_FAILURE = "Invalid email or password."
 LOGIN_WINDOW_SECONDS = 60
 LOGIN_ATTEMPT_LIMIT = 5
 MAX_TRACKED_CLIENTS = 10_000
@@ -63,7 +65,7 @@ def verify_password(password: str, encoded_hash: str) -> bool:
 _DUMMY_HASH = hash_password("unusable dummy password")
 
 
-def _token_hash(token: str) -> str:
+def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
@@ -80,6 +82,7 @@ def verify_csrf(request: Request) -> None:
     if not cookie_token or not header_token or not hmac.compare_digest(
         cookie_token.encode("utf-8"), header_token.encode("utf-8")
     ):
+        request.state.audit_reason = "csrf_invalid"
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid CSRF token.")
 
 
@@ -96,9 +99,8 @@ def set_csrf_cookie(response: Response, token: str | None = None) -> str:
     return csrf_token
 
 
-def authenticate(db: Session, username: str, password: str) -> User:
-    normalized_username = username.strip().casefold()
-    user = db.scalar(select(User).where(User.username == normalized_username))
+def authenticate(db: Session, email: str, password: str) -> User:
+    user = db.scalar(select(User).where(User.email == email.strip().lower()).with_for_update())
     encoded_hash = user.password_hash if user is not None else _DUMMY_HASH
     password_valid = verify_password(password, encoded_hash)
     if user is None or not user.is_active or not password_valid:
@@ -129,35 +131,38 @@ def change_password(
         )
 
     user.password_hash = hash_password(new_password)
+    revoked = db.execute(delete(AuthSession).where(AuthSession.user_id == user.id)).rowcount
     record_event(
         db,
         event_type="password_changed",
         organisation_id=user.organisation_id,
         actor_user_id=user.id,
         source_ip=source_ip,
-        details="User changed their password.",
+        details=f"User changed their password; {revoked} sessions revoked.",
+        target_type="user", target_id=user.id,
     )
-    db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
     db.commit()
 
 
-def create_session(db: Session, user: User, response: Response) -> None:
+def create_session(db: Session, user: User, response: Response, *, mfa_verified: bool = False) -> None:
     token = secrets.token_urlsafe(32)
     now = int(time.time())
+    duration = SESSION_DURATION_SECONDS if mfa_verified else 600
     db.execute(delete(AuthSession).where(AuthSession.expires_at <= now))
     db.add(
         AuthSession(
-            token_hash=_token_hash(token),
+            token_hash=token_hash(token),
             user_id=user.id,
             created_at=now,
-            expires_at=now + SESSION_DURATION_SECONDS,
+            expires_at=now + duration,
+            mfa_verified=mfa_verified,
         )
     )
     db.commit()
     response.set_cookie(
         SESSION_COOKIE,
         token,
-        max_age=SESSION_DURATION_SECONDS,
+        max_age=duration,
         httponly=True,
         secure=COOKIE_SECURE,
         samesite="lax",
@@ -166,34 +171,80 @@ def create_session(db: Session, user: User, response: Response) -> None:
     set_csrf_cookie(response)
 
 
-def current_user(db: Session, request: Request) -> User:
+def request_session(db: Session, request: Request, *, allow_mfa_setup: bool = False) -> tuple[User, AuthSession]:
     token = request.cookies.get(SESSION_COOKIE)
     if not token:
         raise _unauthenticated()
 
-    session = db.scalar(select(AuthSession).where(AuthSession.token_hash == _token_hash(token)))
+    session = db.scalar(select(AuthSession).where(AuthSession.token_hash == token_hash(token)))
     if session is None:
+        request.state.audit_reason = "session_invalid_or_revoked"
         raise _unauthenticated()
+    user = db.get(User, session.user_id)
+    if user is not None:
+        identify_actor(request, db, user)
     if session.expires_at <= int(time.time()):
+        request.state.audit_reason = "session_expired"
         db.delete(session)
         db.commit()
         raise _unauthenticated()
 
+    if user is None or not user.is_active:
+        request.state.audit_reason = "account_unavailable"
+        db.delete(session)
+        db.commit()
+        raise _unauthenticated()
+    if not session.mfa_verified and (not allow_mfa_setup or mfa.enrolled(db, user.id)):
+        request.state.audit_reason = "mfa_required"
+        raise _unauthenticated()
+    return user, session
+
+
+def current_user(db: Session, request: Request) -> User:
+    return request_session(db, request)[0]
+
+
+def authenticate_websocket(db: Session, websocket: WebSocket) -> tuple[User, str] | None:
+    """Resolve the session_token cookie on a WebSocket handshake.
+
+    Returns None instead of raising so the caller can close the socket with
+    a policy-violation code. Expired sessions and inactive users are treated
+    exactly as in current_user.
+    """
+    token = websocket.cookies.get(SESSION_COOKIE)
+    if not token:
+        return None
+    session = db.scalar(select(AuthSession).where(AuthSession.token_hash == token_hash(token)))
+    if session is None:
+        return None
+    if session.expires_at <= int(time.time()):
+        db.delete(session)
+        db.commit()
+        return None
     user = db.get(User, session.user_id)
     if user is None or not user.is_active:
         db.delete(session)
         db.commit()
-        raise _unauthenticated()
-    return user
+        return None
+    if not session.mfa_verified:
+        return None
+    return user, session.token_hash
 
 
 def revoke_session(db: Session, request: Request) -> None:
     token = request.cookies.get(SESSION_COOKIE)
     if token:
         session = db.scalar(
-            select(AuthSession).where(AuthSession.token_hash == _token_hash(token))
+            select(AuthSession).where(AuthSession.token_hash == token_hash(token))
         )
         if session is not None:
+            user = db.get(User, session.user_id)
+            if user is not None:
+                record_event(
+                    db, event_type="logout", organisation_id=user.organisation_id,
+                    actor_user_id=user.id, source_ip=client_ip(request), details="Session revoked by logout.",
+                    target_type="user", target_id=user.id, reason_code="user_logout",
+                )
             db.delete(session)
             db.commit()
 
@@ -235,3 +286,6 @@ class LoginRateLimiter:
 
 
 login_rate_limiter = LoginRateLimiter()
+registration_rate_limiter = LoginRateLimiter()
+account_link_rate_limiter = LoginRateLimiter()
+mfa_rate_limiter = LoginRateLimiter()

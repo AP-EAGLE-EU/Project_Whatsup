@@ -33,26 +33,18 @@ the deployment's database procedure.
 
 The development Compose profile runs
 [`seed.sql`](../../infrastructure/database/dev/seed.sql) after the API is healthy.
-It is safe to rerun and inserts missing demo accounts, conversations, messages,
-reports and the confidential sample attachment without resetting existing data.
-To run it manually:
+Rerunning it inserts missing demo accounts, conversations, messages, reports
+and sample attachments. It also fills missing email addresses for legacy demo
+accounts. Existing passwords, account status and authenticator enrolment are preserved.
+Run the seeder and account check from the repository root.
 
 ```sh
 docker compose --profile devtools run --rm dev-seed
+python test/check_demo_accounts.py
 ```
 
-The demo accounts all use the local development password `password`:
-
-| Username | Role |
-|---|---|
-| `bob` | Employee |
-| `sample_employee` | Employee |
-| `sample_colleague` | Employee |
-| `sample_manager` | Group manager |
-| `bobadmin` | Organisation administrator |
-
-These fixed-password accounts and sample records are for local development only.
-Do not run the seeder or use these accounts in a deployed environment.
+The [demo account guide](../demo-accounts/README.md) lists the three synthetic
+workspaces, roles, login details and suggested starting accounts.
 
 ## Backup
 
